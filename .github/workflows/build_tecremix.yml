@@ -1,0 +1,149 @@
+name: Build Tecremix-XTurbo Kernel (5 Battery Profiles + 6A QC)
+
+on:
+  push:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout XTurbo kernel source
+        uses: actions/checkout@v4
+
+      - name: Checkout AnyKernel3
+        uses: actions/checkout@v4
+        with:
+          repository: osm0sis/AnyKernel3
+          path: ak3
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 llvm-18 flex bison bc libssl-dev zip \
+              binutils-aarch64-linux-gnu gcc-arm-linux-gnueabi cpio git curl python3 device-tree-compiler
+
+      - name: Apply Tecremix patches & generate 5 battery profiles
+        run: |
+          python3 scripts/tecremix/prepare_sources.py
+
+      - name: Compile Kernel Image & 5 DTBO Profiles
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          MAKE_ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+
+          # Сначала ставим приоритетный профиль 4030 мАч и компилируем ядро
+          cp scripts/tecremix/profiles/4030.dtsi arch/arm64/boot/dts/qcom/batterydata-F1-atl-3300mah.dtsi
+          make $MAKE_ARGS cepheus_defconfig
+          make $MAKE_ARGS -j$(nproc --all) Image.gz dtbo.img
+
+          mkdir -p ak3/dtbo_profiles
+          cp out/arch/arm64/boot/Image.gz ak3/Image.gz
+          cp out/arch/arm64/boot/dtbo.img ak3/dtbo_profiles/dtbo_4030.img
+
+          # Собираем остальные 4 dtbo с индивидуальными кривыми разряда
+          for CAP in 3300 3900 4000 5000; do
+            cp scripts/tecremix/profiles/${CAP}.dtsi arch/arm64/boot/dts/qcom/batterydata-F1-atl-3300mah.dtsi
+            make $MAKE_ARGS -j$(nproc --all) dtbo.img
+            cp out/arch/arm64/boot/dtbo.img ak3/dtbo_profiles/dtbo_${CAP}.img
+          done
+
+      - name: Package AnyKernel3 with Volume Key Selector
+        run: |
+          rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
+          cat << 'AKEOF' > ak3/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          properties() { '
+          kernel.string=Tecremix-XTurbo Kernel | HyperOS 3 | 6A QC + DeepSleep
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=cepheus
+          supported.versions=
+          supported.patchlevels=
+          '; }
+
+          BLOCK=/dev/block/bootdevice/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+
+          . tools/ak3-core.sh;
+
+          chooseport() {
+            local delay=7
+            local error=false
+            while true; do
+              local count=0
+              while true; do
+                timeout 0.5 /system/bin/getevent -lqc 1 2>&1 > $TMPDIR/events &
+                sleep 0.1
+                count=$((count + 1))
+                if grep -q 'KEY_VOLUMEUP *DOWN' $TMPDIR/events; then
+                  return 0
+                elif grep -q 'KEY_VOLUMEDOWN *DOWN' $TMPDIR/events; then
+                  return 1
+                fi
+                [ $count -gt $((delay * 2)) ] && break
+              done
+              return 2
+            done
+          }
+
+          ui_print " ";
+          ui_print "==============================================";
+          ui_print "   Tecremix-XTurbo Kernel (Xiaomi Mi 9)       ";
+          ui_print "   HyperOS 3 | 6A FastCharge | DeepSleep Fix  ";
+          ui_print "==============================================";
+          ui_print " ";
+          ui_print "Выберите профиль АКБ кнопками громкости:";
+          ui_print "  [Громкость +] -> Следующий профиль";
+          ui_print "  [Громкость -] -> Подтвердить выбор";
+          ui_print "  (Автовыбор 4030 mAh через 7 сек...)";
+          ui_print " ";
+
+          PROFILES="4030 4000 3900 5000 3300"
+          SELECTED="4030"
+
+          for P in $PROFILES; do
+            case $P in
+              4030) DESC="4030 mAh (BM4F Mi9 Lite + BMS Mi9 | 6A QC) [Рекомендуемый]" ;;
+              4000) DESC="4000 mAh (Original F11 Mi9 Lite | 6A QC)" ;;
+              3900) DESC="3900 mAh (BM3L+ High-Cap | 6A QC)" ;;
+              5000) DESC="5000 mAh (Custom Ultra-Cap | 6A QC)" ;;
+              3300) DESC="3300 mAh (Stock Mi 9 BM3L)" ;;
+            esac
+            ui_print ">> Текущий вариант: $DESC";
+            chooseport
+            RES=$?
+            if [ $RES -eq 1 ]; then
+              SELECTED=$P
+              ui_print "   [ВЫБРАНО]: $DESC";
+              break
+            elif [ $RES -eq 2 ]; then
+              SELECTED="4030"
+              ui_print "   [ТАЙМАУТ]: Выбран профиль по умолчанию 4030 mAh";
+              break
+            fi
+          done
+
+          ui_print " ";
+          ui_print "Прошивка DTBO профиля: ${SELECTED} mAh...";
+          dd if=$home/dtbo_profiles/dtbo_${SELECTED}.img of=/dev/block/bootdevice/by-name/dtbo
+
+          dump_boot;
+          write_boot;
+          AKEOF
+
+          cd ak3
+          zip -r9 ../Tecremix-XTurbo-cepheus-MultiBatt-6A.zip * -x .git README.md *placeholder
+
+      - name: Upload Kernel ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tecremix-XTurbo-cepheus
+          path: Tecremix-XTurbo-cepheus-MultiBatt-6A.zip
