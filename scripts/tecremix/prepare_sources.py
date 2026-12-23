@@ -19,6 +19,8 @@ def patch_kernel_config():
         "CONFIG_HAVE_KPROBES=y",
         "CONFIG_KPROBE_EVENTS=y",
         "CONFIG_OVERLAY_FS=y",
+        "CONFIG_KSU=y",
+        "CONFIG_KSU_MANUAL_HOOK=n",
         # TCP BBR + WireGuard + TTL-фикс раздачи интернета
         "CONFIG_TCP_CONG_ADVANCED=y",
         "CONFIG_TCP_CONG_BBR=y",
