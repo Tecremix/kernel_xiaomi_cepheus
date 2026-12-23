@@ -1,4 +1,4 @@
-name: Build Tecremix-XTurbo Kernel (KSUN + BBR + WG + VoLTE + 5 DTBO)
+name: Build Tecremix-XTurbo Kernel
 
 on:
   push:
@@ -9,92 +9,42 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout XTurbo kernel source
-        uses: actions/checkout@v4
-
-      - name: Checkout AnyKernel3
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           repository: osm0sis/AnyKernel3
           path: ak3
-
-      - name: Install build dependencies
+      - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-18 lld-18 llvm-18 flex bison bc libssl-dev zip \
-              binutils-aarch64-linux-gnu gcc-arm-linux-gnueabi cpio git curl python3 device-tree-compiler
-
+          sudo apt-get install -y clang-18 lld-18 llvm-18 flex bison bc libssl-dev zip binutils-aarch64-linux-gnu gcc-arm-linux-gnueabi cpio git curl python3 device-tree-compiler
+      - name: Integrate KernelSU-Next
         run: |
           KSU_URL=$(printf "https://raw.%s/%s/%s/legacy/kernel/setup.sh" "githubusercontent.com" "KernelSU-Next" "KernelSU-Next")
           curl -LSs "$KSU_URL" | bash -s legacy
-          git clone --depth=1 "$WG_URL"
-
-      - name: Apply Tecremix patches & generate 5 battery profiles
+      - name: Patch sources & profiles
+        run: python3 scripts/tecremix/prepare_sources.py
+      - name: Compile Kernel & 5 DTBO
         run: |
-          python3 scripts/tecremix/prepare_sources.py
-
-      - name: Compile Kernel Image & 5 DTBO Profiles
-        run: |
-          export ARCH=arm64
-          export SUBARCH=arm64
-          export PATH="/usr/lib/llvm-18/bin:$PATH"
-          MAKE_ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
-
+          export ARCH=arm64 SUBARCH=arm64 PATH="/usr/lib/llvm-18/bin:$PATH"
+          ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
           cp scripts/tecremix/profiles/4030.dtsi arch/arm64/boot/dts/qcom/batterydata-F1-atl-3300mah.dtsi
-          make $MAKE_ARGS cepheus_defconfig
-          make $MAKE_ARGS -j$(nproc --all) Image.gz dtbo.img
-
+          make $ARGS cepheus_defconfig
+          make $ARGS -j$(nproc --all) Image.gz dtbo.img
           mkdir -p ak3/dtbo_profiles
           cp out/arch/arm64/boot/Image.gz ak3/Image.gz
           cp out/arch/arm64/boot/dtbo.img ak3/dtbo_profiles/dtbo_4030.img
-
           for CAP in 3300 3900 4000 5000; do
             cp scripts/tecremix/profiles/${CAP}.dtsi arch/arm64/boot/dts/qcom/batterydata-F1-atl-3300mah.dtsi
-            make $MAKE_ARGS -j$(nproc --all) dtbo.img
+            make $ARGS -j$(nproc --all) dtbo.img
             cp out/arch/arm64/boot/dtbo.img ak3/dtbo_profiles/dtbo_${CAP}.img
           done
-
-      - name: Package AnyKernel3 (Safe Filename Selector)
+      - name: Package ZIP
         run: |
           rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
-          cat << 'AKEOF' > ak3/anykernel.sh
-          ### AnyKernel3 Ramdisk Mod Script
-          properties() { '
-          kernel.string=Tecremix-XTurbo | KSUN + BBR + WG + VoLTE + 6A
-          do.devicecheck=1
-          do.modules=0
-          do.systemless=1
-          do.cleanup=1
-          do.cleanuponabort=0
-          device.name1=cepheus
-          '; }
-
-          BLOCK=/dev/block/bootdevice/by-name/boot;
-          IS_SLOT_DEVICE=0;
-          RAMDISK_COMPRESSION=auto;
-
-          . tools/ak3-core.sh;
-
-          CAP="4030"
-          case "$(basename "$ZIPFILE")" in
-            *3300*) CAP="3300" ;;
-            *3900*) CAP="3900" ;;
-            *4000*) CAP="4000" ;;
-            *5000*) CAP="5000" ;;
-          esac
-
-          ui_print "Tecremix-XTurbo (cepheus) | DTBO Profile: ${CAP} mAh (6A QC)";
-          dd if="$home/dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo
-
-          dump_boot;
-          write_boot;
-          AKEOF
-
-          cd ak3
-          zip -r9 ../Tecremix-XTurbo-cepheus-KSUN-6A-4030.zip * -x .git README.md *placeholder
-
-      - name: Upload Kernel ZIP
-        uses: actions/upload-artifact@v4
+          printf 'properties() { '\''\nkernel.string=Tecremix-XTurbo | KSUN + BBR + TTL + VoLTE + 6A\ndo.devicecheck=1\ndo.modules=0\ndo.systemless=1\ndo.cleanup=1\ndo.cleanuponabort=0\ndevice.name1=cepheus\n'\''; }\nBLOCK=/dev/block/bootdevice/by-name/boot;\nIS_SLOT_DEVICE=0;\nRAMDISK_COMPRESSION=auto;\n. tools/ak3-core.sh;\nCAP="4030"\ncase "$(basename "$ZIPFILE")" in\n  *3300*) CAP="3300" ;;\n  *3900*) CAP="3900" ;;\n  *4000*) CAP="4000" ;;\n  *5000*) CAP="5000" ;;\nesac\nui_print "Tecremix-XTurbo | DTBO: ${CAP} mAh (6A)";\ndd if="$home/dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo\ndump_boot;\nwrite_boot;\n' > ak3/anykernel.sh
+          cd ak3 && zip -r9 ../Tecremix-XTurbo-cepheus-KSUN-6A-4030.zip * -x .git README.md *placeholder
+      - uses: actions/upload-artifact@v4
         with:
           name: Tecremix-XTurbo-cepheus-v3
           path: Tecremix-XTurbo-cepheus-KSUN-6A-4030.zip
