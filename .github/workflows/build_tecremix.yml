@@ -1,4 +1,4 @@
-name: Build Tecremix-XTurbo Kernel (5 Battery Profiles + 6A QC)
+name: Build Tecremix-XTurbo Kernel (KSUN + BBR + WG + VoWiFi + 5 Batt No-Timer)
 
 on:
   push:
@@ -24,6 +24,11 @@ jobs:
           sudo apt-get install -y clang-18 lld-18 llvm-18 flex bison bc libssl-dev zip \
               binutils-aarch64-linux-gnu gcc-arm-linux-gnueabi cpio git curl python3 device-tree-compiler
 
+      - name: Integrate KernelSU-Next (4.14 legacy)
+        run: |
+          KSU_URL=$(printf "https://raw.%s/%s/%s/legacy/kernel/setup.sh" "githubusercontent.com" "KernelSU-Next" "KernelSU-Next")
+          curl -LSs "$KSU_URL" | bash -s legacy
+
       - name: Apply Tecremix patches & generate 5 battery profiles
         run: |
           python3 scripts/tecremix/prepare_sources.py
@@ -35,7 +40,6 @@ jobs:
           export PATH="/usr/lib/llvm-18/bin:$PATH"
           MAKE_ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
 
-          # Сначала ставим приоритетный профиль 4030 мАч и компилируем ядро
           cp scripts/tecremix/profiles/4030.dtsi arch/arm64/boot/dts/qcom/batterydata-F1-atl-3300mah.dtsi
           make $MAKE_ARGS cepheus_defconfig
           make $MAKE_ARGS -j$(nproc --all) Image.gz dtbo.img
@@ -44,20 +48,19 @@ jobs:
           cp out/arch/arm64/boot/Image.gz ak3/Image.gz
           cp out/arch/arm64/boot/dtbo.img ak3/dtbo_profiles/dtbo_4030.img
 
-          # Собираем остальные 4 dtbo с индивидуальными кривыми разряда
           for CAP in 3300 3900 4000 5000; do
             cp scripts/tecremix/profiles/${CAP}.dtsi arch/arm64/boot/dts/qcom/batterydata-F1-atl-3300mah.dtsi
             make $MAKE_ARGS -j$(nproc --all) dtbo.img
             cp out/arch/arm64/boot/dtbo.img ak3/dtbo_profiles/dtbo_${CAP}.img
           done
 
-      - name: Package AnyKernel3 with Volume Key Selector
+      - name: Package AnyKernel3 with Infinite Volume Key Menu
         run: |
           rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
           cat << 'AKEOF' > ak3/anykernel.sh
           ### AnyKernel3 Ramdisk Mod Script
           properties() { '
-          kernel.string=Tecremix-XTurbo Kernel | HyperOS 3 | 6A QC + DeepSleep
+          kernel.string=Tecremix-XTurbo Kernel | KSUN + BBR + WG + VoWiFi + 6A
           do.devicecheck=1
           do.modules=0
           do.systemless=1
@@ -74,60 +77,49 @@ jobs:
 
           . tools/ak3-core.sh;
 
-          chooseport() {
-            local delay=7
-            local error=false
+          wait_vol_key() {
             while true; do
-              local count=0
-              while true; do
-                timeout 0.5 /system/bin/getevent -lqc 1 2>&1 > $TMPDIR/events &
-                sleep 0.1
-                count=$((count + 1))
-                if grep -q 'KEY_VOLUMEUP *DOWN' $TMPDIR/events; then
-                  return 0
-                elif grep -q 'KEY_VOLUMEDOWN *DOWN' $TMPDIR/events; then
-                  return 1
-                fi
-                [ $count -gt $((delay * 2)) ] && break
-              done
-              return 2
+              /system/bin/getevent -lqc 1 > $TMPDIR/events 2>&1
+              if grep -q 'KEY_VOLUMEUP *DOWN' $TMPDIR/events; then
+                return 0
+              elif grep -q 'KEY_VOLUMEDOWN *DOWN' $TMPDIR/events; then
+                return 1
+              fi
             done
           }
 
           ui_print " ";
           ui_print "==============================================";
           ui_print "   Tecremix-XTurbo Kernel (Xiaomi Mi 9)       ";
-          ui_print "   HyperOS 3 | 6A FastCharge | DeepSleep Fix  ";
+          ui_print "   KSUN | BBR | WireGuard | VoWiFi | 6A QC    ";
           ui_print "==============================================";
           ui_print " ";
-          ui_print "Выберите профиль АКБ кнопками громкости:";
-          ui_print "  [Громкость +] -> Следующий профиль";
-          ui_print "  [Громкость -] -> Подтвердить выбор";
-          ui_print "  (Автовыбор 4030 mAh через 7 сек...)";
+          ui_print "Управление выбором АКБ (без таймера):";
+          ui_print "  [Громкость +] -> Следующий профиль (по кругу)";
+          ui_print "  [Громкость -] -> Подтвердить и прошить";
           ui_print " ";
 
-          PROFILES="4030 4000 3900 5000 3300"
+          IDX=1
           SELECTED="4030"
 
-          for P in $PROFILES; do
-            case $P in
-              4030) DESC="4030 mAh (BM4F Mi9 Lite + BMS Mi9 | 6A QC) [Рекомендуемый]" ;;
-              4000) DESC="4000 mAh (Original F11 Mi9 Lite | 6A QC)" ;;
-              3900) DESC="3900 mAh (BM3L+ High-Cap | 6A QC)" ;;
-              5000) DESC="5000 mAh (Custom Ultra-Cap | 6A QC)" ;;
-              3300) DESC="3300 mAh (Stock Mi 9 BM3L)" ;;
+          while true; do
+            case $IDX in
+              1) SELECTED="4030"; DESC="4030 mAh (BM4F Mi9 Lite + BMS Mi9 | 6A QC) [Рекомендуемый]" ;;
+              2) SELECTED="4000"; DESC="4000 mAh (Original F11 Mi9 Lite | 6A QC)" ;;
+              3) SELECTED="3900"; DESC="3900 mAh (BM3L+ High-Cap | 6A QC)" ;;
+              4) SELECTED="5000"; DESC="5000 mAh (Custom Ultra-Cap | 6A QC)" ;;
+              5) SELECTED="3300"; DESC="3300 mAh (Stock Mi 9 BM3L)" ;;
             esac
-            ui_print ">> Текущий вариант: $DESC";
-            chooseport
-            RES=$?
-            if [ $RES -eq 1 ]; then
-              SELECTED=$P
-              ui_print "   [ВЫБРАНО]: $DESC";
+
+            ui_print ">> [$IDX/5] $DESC";
+            wait_vol_key
+            if [ $? -eq 1 ]; then
+              ui_print " ";
+              ui_print "   [ПОДТВЕРЖДЕНО]: $DESC";
               break
-            elif [ $RES -eq 2 ]; then
-              SELECTED="4030"
-              ui_print "   [ТАЙМАУТ]: Выбран профиль по умолчанию 4030 mAh";
-              break
+            else
+              IDX=$((IDX + 1))
+              [ $IDX -gt 5 ] && IDX=1
             fi
           done
 
@@ -140,10 +132,10 @@ jobs:
           AKEOF
 
           cd ak3
-          zip -r9 ../Tecremix-XTurbo-cepheus-MultiBatt-6A.zip * -x .git README.md *placeholder
+          zip -r9 ../Tecremix-XTurbo-cepheus-KSUN-MultiBatt-6A.zip * -x .git README.md *placeholder
 
       - name: Upload Kernel ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: Tecremix-XTurbo-cepheus
-          path: Tecremix-XTurbo-cepheus-MultiBatt-6A.zip
+          name: Tecremix-XTurbo-cepheus-v2
+          path: Tecremix-XTurbo-cepheus-KSUN-MultiBatt-6A.zip

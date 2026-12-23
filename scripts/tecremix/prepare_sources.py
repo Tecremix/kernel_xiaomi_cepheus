@@ -1,53 +1,128 @@
 import os, re, shutil
 
-def patch_kernel_name():
+def patch_kernel_config():
     defconfig = "arch/arm64/configs/cepheus_defconfig"
     with open(defconfig, "r") as f:
         txt = f.read()
+
     if "CONFIG_LOCALVERSION=" in txt:
         txt = re.sub(r'CONFIG_LOCALVERSION=".*"', 'CONFIG_LOCALVERSION="-Tecremix-XTurbo"', txt)
     else:
         txt += '\nCONFIG_LOCALVERSION="-Tecremix-XTurbo"\n'
-    # Включаем чистую оптимизацию Deep Sleep и поддержку KernelSU/HyperOS
-    for cfg in [
+
+    required_configs = [
+        # Deep Sleep & KernelSU-Next
         "CONFIG_PM_SLEEP=y",
         "CONFIG_SUSPEND=y",
         "CONFIG_PM_WAKELOCKS=y",
-    ]:
-        if cfg.split("=")[0] not in txt:
-            txt += f"{cfg}\n"
-    with open(defconfig, "w") as f:
-        f.write(txt)
-    print("[OK] Kernel name set to -Tecremix-XTurbo")
+        "CONFIG_KPROBES=y",
+        "CONFIG_HAVE_KPROBES=y",
+        "CONFIG_KPROBE_EVENTS=y",
+        "CONFIG_OVERLAY_FS=y",
+        # TCP BBR + WireGuard + TTL-фикс раздачи интернета
+        "CONFIG_TCP_CONG_ADVANCED=y",
+        "CONFIG_TCP_CONG_BBR=y",
+        "CONFIG_DEFAULT_BBR=y",
+        'CONFIG_DEFAULT_TCP_CONG="bbr"',
+        "CONFIG_NET_SCH_FQ=y",
+        "CONFIG_NET_SCH_FQ_CODEL=y",
+        "CONFIG_WIREGUARD=y",
+        "CONFIG_IP_NF_TARGET_TTL=y",
+        "CONFIG_IP6_NF_TARGET_HL=y",
+        # Полный стек IPsec / XFRM для VoWiFi (ePDG)
+        "CONFIG_XFRM=y",
+        "CONFIG_XFRM_USER=y",
+        "CONFIG_XFRM_ALGO=y",
+        "CONFIG_XFRM_SUB_POLICY=y",
+        "CONFIG_XFRM_MIGRATE=y",
+        "CONFIG_INET_AH=y",
+        "CONFIG_INET_ESP=y",
+        "CONFIG_INET_IPCOMP=y",
+        "CONFIG_INET_XFRM_MODE_TRANSPORT=y",
+        "CONFIG_INET_XFRM_MODE_TUNNEL=y",
+        "CONFIG_INET_XFRM_MODE_BEET=y",
+        "CONFIG_INET6_AH=y",
+        "CONFIG_INET6_ESP=y",
+        "CONFIG_INET6_IPCOMP=y",
+        "CONFIG_INET6_XFRM_MODE_TRANSPORT=y",
+        "CONFIG_INET6_XFRM_MODE_TUNNEL=y",
+        "CONFIG_INET6_XFRM_MODE_BEET=y",
+        "CONFIG_NETFILTER_XT_MATCH_POLICY=y",
+        "CONFIG_CRYPTO_AES=y",
+        "CONFIG_CRYPTO_CBC=y",
+        "CONFIG_CRYPTO_HMAC=y",
+        "CONFIG_CRYPTO_SHA1=y",
+        "CONFIG_CRYPTO_SHA256=y",
+        "CONFIG_CRYPTO_SHA512=y",
+        "CONFIG_CRYPTO_NULL=y",
+    ]
+    for cfg in required_configs:
+        key = cfg.split("=")[0]
+        txt = re.sub(rf'^# {key} is not set$', '', txt, flags=re.MULTILINE)
+        txt = re.sub(rf'^{key}=.*$', '', txt, flags=re.MULTILINE)
+        txt += f"\n{cfg}"
 
-def patch_deepsleep_kernel():
-    # 1. Фикс alarmtimer -16 (-EBUSY): разрешаем сон, если ближайший будильник дальше 15 сек (защита от hvdcp_opti)
+    with open(defconfig, "w") as f:
+        f.write(txt + "\n")
+    print("[OK] Updated cepheus_defconfig")
+
+def patch_deepsleep_and_sensors():
+    # 1. Фикс alarmtimer -16: частые фоновые будильники (< 20 мин) сдвигаем на 20 минут (1200 сек)
     alarm_file = "kernel/time/alarmtimer.c"
     if os.path.exists(alarm_file):
         with open(alarm_file, "r") as f:
             code = f.read()
-        if "TECREMIX_DEEPSLEEP_PATCH" not in code:
+        if "TECREMIX_20MIN_ALARM_PATCH" not in code:
             target = "if (ktime_to_ns(min) < 2 * NSEC_PER_SEC)"
-            replacement = "/* TECREMIX_DEEPSLEEP_PATCH */\n\tif (ktime_to_ns(min) < 15 * NSEC_PER_SEC)"
+            replacement = (
+                "/* TECREMIX_20MIN_ALARM_PATCH: defer frequent <20min boottime alarms to 20min */\n"
+                "\tif (min != 0 && ktime_to_ns(min) < 1200LL * NSEC_PER_SEC) {\n"
+                "\t\tmin = ns_to_ktime(1200LL * NSEC_PER_SEC);\n"
+                "\t}\n"
+                "\tif (ktime_to_ns(min) < 2 * NSEC_PER_SEC)"
+            )
             if target in code:
                 code = code.replace(target, replacement, 1)
                 with open(alarm_file, "w") as f:
                     f.write(code)
-                print("[OK] Patched alarmtimer.c against -16 (-EBUSY) hvdcp_opti wakes")
+                print("[OK] Patched alarmtimer.c: deferred frequent <20m alarms to 20 minutes")
 
-    # 2. Фикс icnss_pm_suspend_noirq -11 (-EAGAIN): мягкий сброс ложного busy при уходе Wi-Fi в сон
+    # 2. Фикс icnss_pm_suspend_noirq -11 (-EAGAIN) в Wi-Fi
     icnss_file = "drivers/soc/qcom/icnss.c"
     if os.path.exists(icnss_file):
         with open(icnss_file, "r") as f:
             code = f.read()
         if "TECREMIX_ICNSS_PATCH" not in code:
-            target = "icnss_pr_err(\"icnss_pm_suspend_noirq returned %d\\n\", ret);"
-            replacement = "/* TECREMIX_ICNSS_PATCH */\n\t\tif (ret == -EAGAIN) return 0;\n\t\ticnss_pr_err(\"icnss_pm_suspend_noirq returned %d\\n\", ret);"
+            target = 'icnss_pr_err("icnss_pm_suspend_noirq returned %d\\n", ret);'
+            replacement = '/* TECREMIX_ICNSS_PATCH */\n\t\tif (ret == -EAGAIN) return 0;\n\t\ticnss_pr_err("icnss_pm_suspend_noirq returned %d\\n", ret);'
             if target in code:
                 code = code.replace(target, replacement, 1)
                 with open(icnss_file, "w") as f:
                     f.write(code)
-                print("[OK] Patched icnss.c against -11 suspend abort")
+                print("[OK] Patched icnss.c")
+
+    # 3. Отключаем несуществующие в cepheus датчики (ToF, Hall, SAR), сохраняя ИК-порт
+    all_dts = ""
+    for root, _, files in os.walk("arch/arm64/boot/dts/qcom"):
+        for fn in files:
+            if fn.endswith((".dts", ".dtsi")):
+                with open(os.path.join(root, fn), "r", errors="ignore") as f:
+                    all_dts += f.read() + "\n"
+
+    candidates = ["stmvl53l1", "vl53l1", "hall_sensor", "ah1887", "sx9310", "sx932x"]
+    found_labels = [lbl for lbl in candidates if re.search(rf'\b{lbl}\s*:', all_dts)]
+
+    cepheus_dtsi = "arch/arm64/boot/dts/qcom/cepheus-sm8150.dtsi"
+    if found_labels and os.path.exists(cepheus_dtsi):
+        with open(cepheus_dtsi, "r") as f:
+            c_txt = f.read()
+        if "TECREMIX_SENSOR_CLEANUP" not in c_txt:
+            patch_block = "\n/* TECREMIX_SENSOR_CLEANUP: disable non-existent QRD/5G sensors (IR kept) */\n"
+            for lbl in found_labels:
+                patch_block += f'&{lbl} {{ status = "disabled"; }};\n'
+            with open(cepheus_dtsi, "w") as f:
+                f.write(c_txt + patch_block)
+            print(f"[OK] Disabled unused sensors: {found_labels}")
 
 def generate_battery_profiles():
     dts_dir = "arch/arm64/boot/dts/qcom"
@@ -56,19 +131,14 @@ def generate_battery_profiles():
     out_dir = "scripts/tecremix/profiles"
     os.makedirs(out_dir, exist_ok=True)
 
-    # Сохраняем оригинал F1 (3300 mAh Stock)
     shutil.copyfile(f1_orig, os.path.join(out_dir, "3300.dtsi"))
 
     with open(f1_orig, "r") as f:
         f1_txt = f.read()
-
-    # Читаем заводской профиль F11 (Mi 9 Lite 4000mAh BM4F) с реальными кривыми разряда
     with open(f11_orig, "r") as f:
         f11_txt = f.read()
 
-    # Адаптируем F11 под имя узла и ID родной BMS от Mi 9 (68 кОм), сохраняя все реальные кривые разряда F11!
     def adapt_f11_to_f1_bms(src_txt, capacity_mah, fastchg_ma=6000, cutoff_uv=3400000):
-        # Меняем имя узла на qcom,f1_atl и ID на 68 кОм, чтобы родная плата BMS Mi 9 всегда узнавала банку
         res = re.sub(r'qcom,[a-zA-Z0-9_-]+\s*\{', 'qcom,f1_atl {', src_txt, count=1)
         res = re.sub(r'qcom,battery-type\s*=\s*"[^"]+";', 'qcom,battery-type = "f1_atl";', res)
         if "qcom,batt-id-kohm" in res:
@@ -76,12 +146,10 @@ def generate_battery_profiles():
         else:
             res = res.replace('qcom,battery-type = "f1_atl";', 'qcom,battery-type = "f1_atl";\n\tqcom,batt-id-kohm = <68>;')
 
-        # Ставим честную ёмкость и повышенный ток 6000 мА (6А) ТОЛЬКО для быстрой зарядки (QC/PD) в зоне 15..42C
         res = re.sub(r'qcom,nom-batt-capacity-mah\s*=\s*<\d+>;', f'qcom,nom-batt-capacity-mah = <{capacity_mah}>;', res)
         res = re.sub(r'qcom,fastchg-current-ma\s*=\s*<\d+>;', f'qcom,fastchg-current-ma = <{fastchg_ma}>;', res)
         res = re.sub(r'qcom,v-cutoff-uv\s*=\s*<\d+>;', f'qcom,v-cutoff-uv = <{cutoff_uv}>;', res)
 
-        # Обновляем JEITA-зону 15.1°C - 42.0°C на 6000000 мкА (6А), сохраняя защиту от перегрева выше 42°C
         jeita_6a = (
             "qcom,jeita-fcc-ranges = <0 50 390000\n"
             "\t\t\t\t 51 100 1200000\n"
@@ -91,33 +159,25 @@ def generate_battery_profiles():
             "\t\t\t\t 451 580 1900000>;"
         )
         res = re.sub(r'qcom,jeita-fcc-ranges\s*=\s*<[^>]+>;', jeita_6a, res)
-
-        # Обновляем верхний шаг step-chg-ranges до 6000000 мкА (6А) до 4.20V
         res = re.sub(r'(3301000\s+4200000\s+)\d+', r'\g<1>6000000', res)
         return res
 
-    # Профиль 4000 мАч (Заводская кривая разряда F11 Mi 9 Lite + 6A QC)
     with open(os.path.join(out_dir, "4000.dtsi"), "w") as f:
         f.write(adapt_f11_to_f1_bms(f11_txt, 4000, 6000, 3400000))
-
-    # Профиль 4030 мАч (Приоритетный: заводская кривая BM4F F11 + 4030mAh + 6A QC + BMS 68kOhm)
     with open(os.path.join(out_dir, "4030.dtsi"), "w") as f:
         f.write(adapt_f11_to_f1_bms(f11_txt, 4030, 6000, 3400000))
-
-    # Профиль 5000 мАч (На базе кривой F11 + 5000mAh + отсечка 3.35V + 6A QC)
     with open(os.path.join(out_dir, "5000.dtsi"), "w") as f:
         f.write(adapt_f11_to_f1_bms(f11_txt, 5000, 6000, 3350000))
 
-    # Профиль 3900 мАч (На базе кривой F1-atl + 3900mAh + 6A QC)
     f1_3900 = re.sub(r'qcom,nom-batt-capacity-mah\s*=\s*<\d+>;', 'qcom,nom-batt-capacity-mah = <3900>;', f1_txt)
     f1_3900 = re.sub(r'qcom,fastchg-current-ma\s*=\s*<\d+>;', 'qcom,fastchg-current-ma = <6000>;', f1_3900)
     f1_3900 = re.sub(r'(3301000\s+4200000\s+)\d+', r'\g<1>6000000', f1_3900)
     with open(os.path.join(out_dir, "3900.dtsi"), "w") as f:
         f.write(f1_3900)
 
-    print("[OK] Generated 5 battery DTSI profiles (3300, 3900, 4000, 4030, 5000) with real F11/F1 curves & 6A QC")
+    print("[OK] Generated 5 battery DTSI profiles")
 
 if __name__ == "__main__":
-    patch_kernel_name()
-    patch_deepsleep_kernel()
+    patch_kernel_config()
+    patch_deepsleep_and_sensors()
     generate_battery_profiles()
