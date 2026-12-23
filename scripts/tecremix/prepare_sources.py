@@ -11,52 +11,44 @@ def patch_kernel_config():
         txt += '\nCONFIG_LOCALVERSION="-Tecremix-XTurbo"\n'
 
     required_configs = [
-        # Deep Sleep & KernelSU-Next
+        # Deep Sleep & Power Efficiency
         "CONFIG_PM_SLEEP=y",
         "CONFIG_SUSPEND=y",
         "CONFIG_PM_WAKELOCKS=y",
+        "CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y",
+        # Kernel Adiutor / FKM Stats & I/O Schedulers
+        "CONFIG_CPU_FREQ_STAT=y",
+        "CONFIG_CPU_FREQ_TIMES=y",
+        "CONFIG_IOSCHED_BFQ=y",
+        "CONFIG_IOSCHED_DEADLINE=y",
+        "CONFIG_IOSCHED_CFQ=y",
+        # KernelSU-Next & Module Mounting
         "CONFIG_KPROBES=y",
         "CONFIG_HAVE_KPROBES=y",
         "CONFIG_KPROBE_EVENTS=y",
         "CONFIG_OVERLAY_FS=y",
+        "CONFIG_TMPFS_XATTR=y",
+        "CONFIG_TMPFS_POSIX_ACL=y",
+        "CONFIG_SQUASHFS=y",
+        "CONFIG_SQUASHFS_XZ=y",
         "CONFIG_KSU=y",
         "CONFIG_KSU_MANUAL_HOOK=n",
-        # TCP BBR + WireGuard + TTL-фикс раздачи интернета
+        # ZRAM & Performance (disable heavy debug)
+        "CONFIG_CRYPTO_LZ4=y",
+        "CONFIG_SCHED_DEBUG=n",
+        "CONFIG_DEBUG_PREEMPT=n",
+        # Network: TCP BBR + WireGuard + TTL/HL Fix (VoLTE preserved)
         "CONFIG_TCP_CONG_ADVANCED=y",
         "CONFIG_TCP_CONG_BBR=y",
         "CONFIG_DEFAULT_BBR=y",
         'CONFIG_DEFAULT_TCP_CONG="bbr"',
-        "CONFIG_NET_SCH_FQ=y",
         "CONFIG_NET_SCH_FQ_CODEL=y",
+        "CONFIG_NET_UDP_TUNNEL=y",
+        "CONFIG_CRYPTO_CHACHA20POLY1305=y",
         "CONFIG_WIREGUARD=y",
+        "CONFIG_NETFILTER_ADVANCED=y",
         "CONFIG_IP_NF_TARGET_TTL=y",
         "CONFIG_IP6_NF_TARGET_HL=y",
-        # Полный стек IPsec / XFRM для VoWiFi (ePDG)
-        "CONFIG_XFRM=y",
-        "CONFIG_XFRM_USER=y",
-        "CONFIG_XFRM_ALGO=y",
-        "CONFIG_XFRM_SUB_POLICY=y",
-        "CONFIG_XFRM_MIGRATE=y",
-        "CONFIG_INET_AH=y",
-        "CONFIG_INET_ESP=y",
-        "CONFIG_INET_IPCOMP=y",
-        "CONFIG_INET_XFRM_MODE_TRANSPORT=y",
-        "CONFIG_INET_XFRM_MODE_TUNNEL=y",
-        "CONFIG_INET_XFRM_MODE_BEET=y",
-        "CONFIG_INET6_AH=y",
-        "CONFIG_INET6_ESP=y",
-        "CONFIG_INET6_IPCOMP=y",
-        "CONFIG_INET6_XFRM_MODE_TRANSPORT=y",
-        "CONFIG_INET6_XFRM_MODE_TUNNEL=y",
-        "CONFIG_INET6_XFRM_MODE_BEET=y",
-        "CONFIG_NETFILTER_XT_MATCH_POLICY=y",
-        "CONFIG_CRYPTO_AES=y",
-        "CONFIG_CRYPTO_CBC=y",
-        "CONFIG_CRYPTO_HMAC=y",
-        "CONFIG_CRYPTO_SHA1=y",
-        "CONFIG_CRYPTO_SHA256=y",
-        "CONFIG_CRYPTO_SHA512=y",
-        "CONFIG_CRYPTO_NULL=y",
     ]
     for cfg in required_configs:
         key = cfg.split("=")[0]
@@ -78,8 +70,8 @@ def patch_deepsleep_and_sensors():
             target = "if (ktime_to_ns(min) < 2 * NSEC_PER_SEC)"
             replacement = (
                 "/* TECREMIX_20MIN_ALARM_PATCH: defer frequent <20min boottime alarms to 20min */\n"
-                "\tif (min != 0 && ktime_to_ns(min) < 1200LL * NSEC_PER_SEC) {\n"
-                "\t\tmin = ns_to_ktime(1200LL * NSEC_PER_SEC);\n"
+                "\tif (min != 0 && ktime_to_ns(min) < 1500LL * NSEC_PER_SEC) {\n"
+                "\t\tmin = ns_to_ktime(1500LL * NSEC_PER_SEC);\n"
                 "\t}\n"
                 "\tif (ktime_to_ns(min) < 2 * NSEC_PER_SEC)"
             )
@@ -115,7 +107,7 @@ def patch_deepsleep_and_sensors():
     found_labels = [lbl for lbl in candidates if re.search(rf'\b{lbl}\s*:', all_dts)]
 
     cepheus_dtsi = "arch/arm64/boot/dts/qcom/cepheus-sm8150.dtsi"
-    if found_labels and os.path.exists(cepheus_dtsi):
+    if False:
         with open(cepheus_dtsi, "r") as f:
             c_txt = f.read()
         if "TECREMIX_SENSOR_CLEANUP" not in c_txt:
