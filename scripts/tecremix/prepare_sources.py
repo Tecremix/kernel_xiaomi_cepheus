@@ -139,3 +139,34 @@ patch_kernel_config()
 patch_fstab_rw()
 gen_batt()
 print("[OK] Clean A13 + KSUN + SUSFS ready")
+
+def strip_old_ksu_hooks():
+    import glob
+    targets = [
+        "fs/read_write.c",
+        "fs/exec.c",
+        "fs/stat.c",
+        "fs/devpts/inode.c",
+        "fs/open.c",
+        "drivers/input/input.c",
+    ]
+    for fp in targets:
+        if not os.path.exists(fp):
+            continue
+        lines = open(fp).splitlines()
+        out = []
+        skip_semi = False
+        for l in lines:
+            if "ksu_handle_" in l:
+                if ";" not in l:
+                    skip_semi = True
+                continue
+            if skip_semi:
+                if ";" in l:
+                    skip_semi = False
+                continue
+            out.append(l)
+        open(fp, "w").write("\n".join(out) + "\n")
+        print(f"[OK] Stripped legacy ksu hook in {fp}")
+
+strip_old_ksu_hooks()
