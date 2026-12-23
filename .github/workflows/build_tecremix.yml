@@ -1,4 +1,4 @@
-name: Build Tecremix-XTurbo Kernel (KSUN + BBR + WG + VoWiFi + 5 Batt No-Timer)
+name: Build Tecremix-XTurbo Kernel (KSUN + BBR + WG + VoLTE + 5 DTBO)
 
 on:
   push:
@@ -24,10 +24,13 @@ jobs:
           sudo apt-get install -y clang-18 lld-18 llvm-18 flex bison bc libssl-dev zip \
               binutils-aarch64-linux-gnu gcc-arm-linux-gnueabi cpio git curl python3 device-tree-compiler
 
-      - name: Integrate KernelSU-Next (4.14 legacy)
+      - name: Integrate KernelSU-Next & WireGuard
         run: |
           KSU_URL=$(printf "https://raw.%s/%s/%s/legacy/kernel/setup.sh" "githubusercontent.com" "KernelSU-Next" "KernelSU-Next")
           curl -LSs "$KSU_URL" | bash -s legacy
+          WG_URL=$(printf "https://git.%s/%s" "zx2c4.com" "wireguard-linux-compat")
+          git clone --depth=1 "$WG_URL"
+          ./wireguard-linux-compat/kernel-tree-scripts/jury-rig.sh .
 
       - name: Apply Tecremix patches & generate 5 battery profiles
         run: |
@@ -54,21 +57,19 @@ jobs:
             cp out/arch/arm64/boot/dtbo.img ak3/dtbo_profiles/dtbo_${CAP}.img
           done
 
-      - name: Package AnyKernel3 with Infinite Volume Key Menu
+      - name: Package AnyKernel3 (Safe Filename Selector)
         run: |
           rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
           cat << 'AKEOF' > ak3/anykernel.sh
           ### AnyKernel3 Ramdisk Mod Script
           properties() { '
-          kernel.string=Tecremix-XTurbo Kernel | KSUN + BBR + WG + VoWiFi + 6A
+          kernel.string=Tecremix-XTurbo | KSUN + BBR + WG + VoLTE + 6A
           do.devicecheck=1
           do.modules=0
           do.systemless=1
           do.cleanup=1
           do.cleanuponabort=0
           device.name1=cepheus
-          supported.versions=
-          supported.patchlevels=
           '; }
 
           BLOCK=/dev/block/bootdevice/by-name/boot;
@@ -77,65 +78,26 @@ jobs:
 
           . tools/ak3-core.sh;
 
-          wait_vol_key() {
-            while true; do
-              /system/bin/getevent -lqc 1 > $TMPDIR/events 2>&1
-              if grep -q 'KEY_VOLUMEUP *DOWN' $TMPDIR/events; then
-                return 0
-              elif grep -q 'KEY_VOLUMEDOWN *DOWN' $TMPDIR/events; then
-                return 1
-              fi
-            done
-          }
+          CAP="4030"
+          case "$(basename "$ZIPFILE")" in
+            *3300*) CAP="3300" ;;
+            *3900*) CAP="3900" ;;
+            *4000*) CAP="4000" ;;
+            *5000*) CAP="5000" ;;
+          esac
 
-          ui_print " ";
-          ui_print "==============================================";
-          ui_print "   Tecremix-XTurbo Kernel (Xiaomi Mi 9)       ";
-          ui_print "   KSUN | BBR | WireGuard | VoWiFi | 6A QC    ";
-          ui_print "==============================================";
-          ui_print " ";
-          ui_print "Управление выбором АКБ (без таймера):";
-          ui_print "  [Громкость +] -> Следующий профиль (по кругу)";
-          ui_print "  [Громкость -] -> Подтвердить и прошить";
-          ui_print " ";
-
-          IDX=1
-          SELECTED="4030"
-
-          while true; do
-            case $IDX in
-              1) SELECTED="4030"; DESC="4030 mAh (BM4F Mi9 Lite + BMS Mi9 | 6A QC) [Рекомендуемый]" ;;
-              2) SELECTED="4000"; DESC="4000 mAh (Original F11 Mi9 Lite | 6A QC)" ;;
-              3) SELECTED="3900"; DESC="3900 mAh (BM3L+ High-Cap | 6A QC)" ;;
-              4) SELECTED="5000"; DESC="5000 mAh (Custom Ultra-Cap | 6A QC)" ;;
-              5) SELECTED="3300"; DESC="3300 mAh (Stock Mi 9 BM3L)" ;;
-            esac
-
-            ui_print ">> [$IDX/5] $DESC";
-            wait_vol_key
-            if [ $? -eq 1 ]; then
-              ui_print " ";
-              ui_print "   [ПОДТВЕРЖДЕНО]: $DESC";
-              break
-            else
-              IDX=$((IDX + 1))
-              [ $IDX -gt 5 ] && IDX=1
-            fi
-          done
-
-          ui_print " ";
-          ui_print "Прошивка DTBO профиля: ${SELECTED} mAh...";
-          dd if=$home/dtbo_profiles/dtbo_${SELECTED}.img of=/dev/block/bootdevice/by-name/dtbo
+          ui_print "Tecremix-XTurbo (cepheus) | DTBO Profile: ${CAP} mAh (6A QC)";
+          dd if="$home/dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo
 
           dump_boot;
           write_boot;
           AKEOF
 
           cd ak3
-          zip -r9 ../Tecremix-XTurbo-cepheus-KSUN-MultiBatt-6A.zip * -x .git README.md *placeholder
+          zip -r9 ../Tecremix-XTurbo-cepheus-KSUN-6A-4030.zip * -x .git README.md *placeholder
 
       - name: Upload Kernel ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: Tecremix-XTurbo-cepheus-v2
-          path: Tecremix-XTurbo-cepheus-KSUN-MultiBatt-6A.zip
+          name: Tecremix-XTurbo-cepheus-v3
+          path: Tecremix-XTurbo-cepheus-KSUN-6A-4030.zip
