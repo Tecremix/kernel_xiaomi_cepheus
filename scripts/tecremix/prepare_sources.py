@@ -43,9 +43,9 @@ def patch_kernel_config():
         "CONFIG_DEFAULT_BBR=y",
         'CONFIG_DEFAULT_TCP_CONG="bbr"',
         "CONFIG_NET_SCH_FQ_CODEL=y",
-        "CONFIG_NET_UDP_TUNNEL=y",
-        "CONFIG_CRYPTO_CHACHA20POLY1305=y",
-        "CONFIG_WIREGUARD=y",
+        
+        
+        
         "CONFIG_NETFILTER_ADVANCED=y",
         "CONFIG_IP_NF_TARGET_TTL=y",
         "CONFIG_IP6_NF_TARGET_HL=y",
