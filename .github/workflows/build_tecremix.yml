@@ -16,9 +16,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang-18 lld-18 llvm-18 flex bison bc libssl-dev zip binutils-aarch64-linux-gnu gcc-arm-linux-gnueabi cpio git curl python3 device-tree-compiler
       - name: KSUN
         run: |
-          H="https://githubusercontent.com"
+          H="raw.githubusercontent.com"
           P="KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh"
-          curl -LSs "https://${H}/${P}" | bash -s legacy
+          curl -LSs "${H}/${P}" | bash -s legacy
       - name: Patch
         run: python3 scripts/tecremix/prepare_sources.py
       - name: Build
