@@ -141,7 +141,6 @@ gen_batt()
 print("[OK] Clean A13 + KSUN + SUSFS ready")
 
 def strip_old_ksu_hooks():
-    import glob
     targets = [
         "fs/read_write.c",
         "fs/exec.c",
@@ -153,20 +152,10 @@ def strip_old_ksu_hooks():
     for fp in targets:
         if not os.path.exists(fp):
             continue
-        lines = open(fp).splitlines()
-        out = []
-        skip_semi = False
-        for l in lines:
-            if "ksu_handle_" in l:
-                if ";" not in l:
-                    skip_semi = True
-                continue
-            if skip_semi:
-                if ";" in l:
-                    skip_semi = False
-                continue
-            out.append(l)
-        open(fp, "w").write("\n".join(out) + "\n")
-        print(f"[OK] Stripped legacy ksu hook in {fp}")
+        d = open(fp).read()
+        d = re.sub(r"extern\s+int\s+ksu_handle_[a-zA-Z0-9_]+\s*\([^;]*\);\s*", "", d)
+        d = re.sub(r"\bksu_handle_[a-zA-Z0-9_]+\s*\([^;]*\);", "(void)0;", d)
+        open(fp, "w").write(d)
+        print(f"[OK] Neutralized legacy ksu_handle in {fp}")
 
 strip_old_ksu_hooks()
