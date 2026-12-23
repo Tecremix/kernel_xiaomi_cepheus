@@ -31,7 +31,7 @@ jobs:
           WG_URL=$(printf "https://git.%s/%s" "zx2c4.com" "wireguard-linux-compat")
           git clone --depth=1 "$WG_URL"
           ./wireguard-linux-compat/kernel-tree-scripts/jury-rig.sh .
-          python3 -c 'import re; p="net/wireguard/compat/compat.h"; s=open(p).read(); open(p,"w").write(re.sub(r"(struct __kernel_timespec\s*\{[^}]*\};)", r"#ifndef __kernel_timespec\n\1\n#endif", s, count=1))'
+          python3 -c 'import re; p="net/wireguard/compat/compat.h"; s=open(p).read(); open(p,"w").write(re.sub(r"(struct __kernel_timespec\s*\{[^}]*\};)", r"#ifndef __kernel_timespec\n\1\n#endif", s, count=1).replace("#define totalram_pages() totalram_pages", "// ok"))'
 
       - name: Apply Tecremix patches & generate 5 battery profiles
         run: |
