@@ -18,7 +18,7 @@ jobs:
         run: |
           H="raw.githubusercontent.com"
           P="KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh"
-          curl -LSs "${H}/${P}" | bash -s legacy
+          curl -LSs "https://${H}/${P}" | bash -s legacy
       - name: Patch
         run: python3 scripts/tecremix/prepare_sources.py
       - name: Build
@@ -40,8 +40,8 @@ jobs:
         run: |
           rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
           printf 'properties() { '\''\nkernel.string=Tecremix MIUI14 A13\ndo.devicecheck=1\ndo.modules=0\ndo.systemless=1\ndo.cleanup=1\ndo.cleanuponabort=0\ndevice.name1=cepheus\n'\''; }\nBLOCK=/dev/block/bootdevice/by-name/boot;\nIS_SLOT_DEVICE=0;\nRAMDISK_COMPRESSION=auto;\n. tools/ak3-core.sh;\nCAP="4030"\ncase "$(basename "$ZIPFILE")" in\n  *3300*) CAP="3300" ;;\n  *3900*) CAP="3900" ;;\n  *4000*) CAP="4000" ;;\n  *5000*) CAP="5000" ;;\nesac\nui_print "Tecremix A13 | DTBO: ${CAP}mAh (6A)";\ndd if="$home/dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo\nsplit_boot;\nflash_boot;\n' > ak3/anykernel.sh
-          cd ak3 && zip -r9 ../Tecremix-cepheus-MIUI14-A13-KSUN + SUSFS-SUSFS-6A-4030.zip * -x .git README.md '*placeholder'
+          cd ak3 && zip -r9 ../Tecremix-cepheus-MIUI14-A13-KSUN-SUSFS-6A-4030.zip * -x .git README.md '*placeholder'
       - uses: actions/upload-artifact@v4
         with:
           name: Tecremix-cepheus-MIUI14-A13
-          path: Tecremix-cepheus-MIUI14-A13-KSUN + SUSFS-SUSFS-6A-4030.zip
+          path: Tecremix-cepheus-MIUI14-A13-KSUN-SUSFS-6A-4030.zip
