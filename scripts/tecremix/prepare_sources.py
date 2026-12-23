@@ -159,3 +159,13 @@ def strip_old_ksu_hooks():
         print(f"[OK] Neutralized legacy ksu_handle in {fp}")
 
 strip_old_ksu_hooks()
+
+def fix_ksun_414_poll():
+    fp = "drivers/kernelsu/policy/uid_policy.c"
+    if os.path.exists(fp):
+        d = open(fp).read()
+        if "<linux/poll.h>" not in d:
+            open(fp, "w").write("#include <linux/poll.h>\n" + d)
+            print("[OK] Added <linux/poll.h> to uid_policy.c")
+
+fix_ksun_414_poll()
