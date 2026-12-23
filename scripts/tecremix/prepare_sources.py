@@ -169,3 +169,13 @@ def fix_ksun_414_poll():
             print("[OK] Added <linux/poll.h> to uid_policy.c")
 
 fix_ksun_414_poll()
+
+def fix_ksun_414_headers():
+    import glob
+    for fp in glob.glob("drivers/kernelsu/**/*.c", recursive=True):
+        d = open(fp).read()
+        if ("EPOLLIN" in d or "__poll_t" in d) and "<linux/poll.h>" not in d:
+            open(fp, "w").write("#include <linux/poll.h>\n" + d)
+            print(f"[OK] Added <linux/poll.h> to {fp}")
+
+fix_ksun_414_headers()
