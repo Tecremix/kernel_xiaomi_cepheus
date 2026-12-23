@@ -78,7 +78,8 @@ def patch_kernel_config():
         f.write(txt + "\n")
     print("[OK] Updated cepheus_defconfig")
 
-def # skip A16 sleep patches:
+def patch_deepsleep_and_sensors():
+    return
     # 1. Фикс alarmtimer -16: частые фоновые будильники (< 20 мин) сдвигаем на 20 минут (1200 сек)
     alarm_file = "kernel/time/alarmtimer.c"
     if os.path.exists(alarm_file):
