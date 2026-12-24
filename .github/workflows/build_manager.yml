@@ -1,0 +1,27 @@
+name: Build KSU Manager
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build_manager.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Build Manager APK
+        run: |
+          MGR_DIR=$(find . -maxdepth 4 -path "*KernelSU*/manager" -type d | head -n 1)
+          cd "$MGR_DIR"
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KSU-Next-Legacy-Manager
+          path: "**/build/outputs/apk/**/*.apk"
