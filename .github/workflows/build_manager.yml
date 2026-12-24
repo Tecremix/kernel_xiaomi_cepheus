@@ -16,15 +16,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Setup Rust & Cargo NDK
-        run: |
-          rustup target add aarch64-linux-android
-          cargo install cargo-ndk
       - name: Build ksud for arm64
         working-directory: ./ksun/userspace/ksud
         run: |
-          NDK_PATH=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
-          ANDROID_NDK_HOME="$NDK_PATH" cargo ndk -p 26 -t arm64-v8a -o ../../manager/app/src/main/jniLibs build --release
+          rustup target add aarch64-linux-android
+          NDK_BIN=$(find /usr/local/lib/android/sdk/ndk -path "*/toolchains/llvm/prebuilt/linux-x86_64/bin" | sort -V | tail -n 1)
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang"
+          cargo build --release --target aarch64-linux-android
+          mkdir -p ../../manager/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/ksud ../../manager/app/src/main/jniLibs/arm64-v8a/libksud.so
       - name: Build Manager APK
         working-directory: ./ksun/manager
         run: |
