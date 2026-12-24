@@ -5,19 +5,33 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-      - name: Clone Legacy KSUN and Build APK
+      - name: Clone KernelSU-Next at 27f6c02
         run: |
           H="github.com"
           P="KernelSU-Next/KernelSU-Next.git"
-          git clone --depth 1 -b legacy "https://${H}/${P}" ksun
-          cd ksun/manager
+          git clone "https://${H}/${P}" ksun
+          cd ksun && git checkout 27f6c02
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Setup Rust & Cargo NDK
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk
+      - name: Build ksud for arm64
+        working-directory: ./ksun/userspace/ksud
+        run: |
+          NDK_PATH=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+          ANDROID_NDK_HOME="$NDK_PATH" cargo ndk -t arm64-v8a -o ../../manager/app/src/main/jniLibs build --release
+      - name: Build Manager APK
+        working-directory: ./ksun/manager
+        run: |
           chmod +x gradlew
           ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: KSU-Next-Legacy-Manager
-          path: "ksun/manager/app/build/outputs/apk/**/*.apk"
+          path: ksun/manager/app/build/outputs/apk/debug/*.apk
