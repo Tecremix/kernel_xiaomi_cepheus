@@ -42,9 +42,132 @@ jobs:
       - name: Package ZIP
         run: |
           rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
-          printf 'properties() { '\''\nkernel.string=Tecremix-XTurbo | KSUN + BBR + TTL + VoLTE + 6A\ndo.devicecheck=1\ndo.modules=0\ndo.systemless=1\ndo.cleanup=1\ndo.cleanuponabort=0\ndevice.name1=cepheus\n'\''; }\nBLOCK=/dev/block/bootdevice/by-name/boot;\nIS_SLOT_DEVICE=0;\nRAMDISK_COMPRESSION=auto;\n. tools/ak3-core.sh;\nCAP="4030"\ncase "$(basename "$ZIPFILE")" in\n  *3300*) CAP="3300" ;;\n  *3900*) CAP="3900" ;;\n  *4000*) CAP="4000" ;;\n  *5000*) CAP="5000" ;;\nesac\nui_print "Tecremix-XTurbo | DTBO: ${CAP} mAh (6A)";\ndd if="$home/dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo\ndump_boot;\nwrite_boot;\n' > ak3/anykernel.sh
-          cd ak3 && zip -r9 ../Tecremix-XTurbo-cepheus-KSUN-6A-4030.zip * -x .git README.md *placeholder
+          cat << 'EOF' > keycheck.c
+          #include <linux/input.h>
+          #include <asm/unistd.h>
+          #include <fcntl.h>
+
+          static inline long sys3(long n, long a, long b, long c) {
+              register long x8 __asm__("x8") = n;
+              register long x0 __asm__("x0") = a;
+              register long x1 __asm__("x1") = b;
+              register long x2 __asm__("x2") = c;
+              __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2) : "memory");
+              return x0;
+          }
+
+          static inline long sys4(long n, long a, long b, long c, long d) {
+              register long x8 __asm__("x8") = n;
+              register long x0 __asm__("x0") = a;
+              register long x1 __asm__("x1") = b;
+              register long x2 __asm__("x2") = c;
+              register long x3 __asm__("x3") = d;
+              __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3) : "memory");
+              return x0;
+          }
+
+          struct my_pollfd { int fd; short events; short revents; };
+
+          void _start() {
+              struct my_pollfd fds[16];
+              int nfds = 0;
+              char path[32] = "/dev/input/event0";
+              for (int i = 0; i < 16; i++) {
+                  if (i < 10) { path[16] = '0' + i; path[17] = 0; }
+                  else { path[16] = '1'; path[17] = '0' + (i - 10); path[18] = 0; }
+                  long fd = sys4(__NR_openat, AT_FDCWD, (long)path, O_RDONLY | O_NONBLOCK, 0);
+                  if (fd >= 0) { fds[nfds].fd = (int)fd; fds[nfds].events = 1; nfds++; }
+              }
+              if (nfds == 0) sys3(__NR_exit_group, 1, 0, 0);
+              struct input_event ev;
+              while (sys4(__NR_ppoll, (long)fds, nfds, 0, 0) > 0) {
+                  for (int i = 0; i < nfds; i++) {
+                      if (fds[i].revents & 1) {
+                          while (sys3(__NR_read, fds[i].fd, (long)&ev, sizeof(ev)) == sizeof(ev)) {
+                              if (ev.type == EV_KEY && ev.value == 1) {
+                                  if (ev.code == KEY_VOLUMEUP) sys3(__NR_exit_group, 42, 0, 0);
+                                  if (ev.code == KEY_VOLUMEDOWN) sys3(__NR_exit_group, 41, 0, 0);
+                              }
+                          }
+                      }
+                  }
+              }
+              sys3(__NR_exit_group, 1, 0, 0);
+          }
+          EOF
+          /usr/lib/llvm-18/bin/clang --target=aarch64-linux-gnu -O2 -nostdlib -static keycheck.c -o ak3/tools/keycheck
+          chmod 755 ak3/tools/keycheck
+          rm -f keycheck.c
+
+          cat << 'EOF' > ak3/anykernel.sh
+          properties() { '
+          kernel.string=Tecremix-XTurbo | KSUN + BBR + TTL + VoLTE + 6A
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=cepheus
+          '; }
+          BLOCK=/dev/block/bootdevice/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          . tools/ak3-core.sh;
+
+          chooseport() {
+            timeout 0.1 tools/keycheck 2>/dev/null
+            while true; do
+              tools/keycheck
+              local sel=$?
+              if [ $sel -eq 42 ]; then
+                return 0
+              elif [ $sel -eq 41 ]; then
+                return 1
+              fi
+            done
+          }
+
+          ZIP_NAME=$(basename "$ZIPFILE")
+          CAP=$(echo "$ZIP_NAME" | grep -oE "3300|3900|4000|4030|5000" | head -n 1)
+
+          if [ -n "$CAP" ]; then
+            ui_print " "
+            ui_print "=========================================="
+            ui_print " Автовыбор по имени архива: ${CAP} mAh"
+            ui_print "=========================================="
+          else
+            ui_print " "
+            ui_print "=========================================="
+            ui_print "   ВЫБОР ПРОФИЛЯ АКБ (DTBO)"
+            ui_print "=========================================="
+            ui_print " Громкость (+) : Переключить профиль"
+            ui_print " Громкость (-) : Подтвердить выбор"
+            ui_print "------------------------------------------"
+
+            PROFILES="3300 3900 4000 4030 5000"
+            PIDX=4
+
+            while true; do
+              CUR_CAP=$(echo $PROFILES | awk -v i=$PIDX '{print $i}')
+              ui_print " -> Текущий выбор: ${CUR_CAP} mAh"
+              if chooseport; then
+                PIDX=$((PIDX + 1))
+                [ $PIDX -gt 5 ] && PIDX=1
+              else
+                CAP=$CUR_CAP
+                break
+              fi
+            done
+          fi
+
+          ui_print " "
+          ui_print "-> Выбран профиль АКБ: ${CAP} mAh (6A)"
+          dd if="dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo
+          dump_boot;
+          write_boot;
+          EOF
+          cd ak3 && zip -r9 ../Tecremix-cepheus.zip * -x .git README.md *placeholder
       - uses: actions/upload-artifact@v4
         with:
-          name: Tecremix-XTurbo-cepheus-v3
-          path: Tecremix-XTurbo-cepheus-KSUN-6A-4030.zip
+          name: Tecremix-cepheus
+          path: Tecremix-cepheus.zip
