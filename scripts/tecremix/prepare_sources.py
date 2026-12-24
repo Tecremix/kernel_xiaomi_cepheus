@@ -1,10 +1,6 @@
 import os, re
 
 def patch_ksu():
-    for kc in ["drivers/kernelsu/Kconfig", "KernelSU-Next/kernel/Kconfig"]:
-        if os.path.exists(kc) and "config KSU_SUSFS" not in open(kc).read():
-            add = '\nconfig KSU_SUSFS\n\tbool "SUSFS"\n\tdefault y\nconfig KSU_SUSFS_SUS_PATH\n\tbool "SUS_PATH"\n\tdefault y\nconfig KSU_SUSFS_SUS_MOUNT\n\tbool "SUS_MOUNT"\n\tdefault y\nconfig KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT\n\tbool "AUTO_KSU_MNT"\n\tdefault y\nconfig KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT\n\tbool "AUTO_BIND_MNT"\n\tdefault y\nconfig KSU_SUSFS_SUS_KSTAT\n\tbool "SUS_KSTAT"\n\tdefault y\nconfig KSU_SUSFS_TRY_UMOUNT\n\tbool "TRY_UMOUNT"\n\tdefault y\nconfig KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT\n\tbool "AUTO_TRY_UMNT"\n\tdefault y\nconfig KSU_SUSFS_SPOOF_UNAME\n\tbool "SPOOF_UNAME"\n\tdefault y\nconfig KSU_SUSFS_ENABLE_LOG\n\tbool "ENABLE_LOG"\n\tdefault y\nconfig KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS\n\tbool "HIDE_SYM"\n\tdefault y\nconfig KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG\n\tbool "SPOOF_CMD"\n\tdefault y\nconfig KSU_SUSFS_OPEN_REDIRECT\n\tbool "OPEN_REDIR"\n\tdefault y\nconfig KSU_SUSFS_SUS_SU\n\tbool "SUS_SU"\n\tdefault n\n'
-            open(kc, "w").write(open(kc).read().replace("endmenu", add + "\nendmenu", 1))
     for base in ["KernelSU-Next/kernel", "drivers/kernelsu"]:
         if os.path.exists(base):
             for r, _, fs in os.walk(base, followlinks=True):
@@ -25,7 +21,7 @@ def patch_cfg():
     dc = "arch/arm64/configs/cepheus_defconfig"
     drop = ["CONFIG_LOCALVERSION", "CONFIG_CPU_FREQ_DEFAULT_GOV_", "CONFIG_DEFAULT_TCP_CONG", "CONFIG_DEFAULT_CUBIC", "CONFIG_DEFAULT_BBR", "CONFIG_KSU"]
     txt = "\n".join(l for l in open(dc).read().splitlines() if not any(l.startswith(p) or l.startswith("# " + p) for p in drop)) + "\n"
-    cfgs = ['CONFIG_LOCALVERSION="-Tecremix"', "CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y", "CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y", "# CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE is not set", "CONFIG_KSU=y", "CONFIG_KSU_KPROBES_HOOK=y", "# CONFIG_KSU_MANUAL_HOOK is not set", "CONFIG_KSU_SUSFS=y", "CONFIG_KSU_SUSFS_SUS_PATH=y", "CONFIG_KSU_SUSFS_SUS_MOUNT=y", "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y", "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y", "CONFIG_KSU_SUSFS_SUS_KSTAT=y", "CONFIG_KSU_SUSFS_TRY_UMOUNT=y", "CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y", "CONFIG_KSU_SUSFS_SPOOF_UNAME=y", "CONFIG_KSU_SUSFS_ENABLE_LOG=y", "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y", "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y", "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y", "# CONFIG_KSU_SUSFS_SUS_SU is not set", "CONFIG_OVERLAY_FS=y", "CONFIG_ZRAM=y", "CONFIG_CRYPTO_ZSTD=y", "CONFIG_ZRAM_DEF_COMP_ZSTD=y", "CONFIG_TCP_CONG_ADVANCED=y", "CONFIG_TCP_CONG_BBR=y", "CONFIG_DEFAULT_BBR=y", "# CONFIG_DEFAULT_CUBIC is not set", 'CONFIG_DEFAULT_TCP_CONG="bbr"', "CONFIG_NET_SCH_FQ_CODEL=y", "CONFIG_NETFILTER_ADVANCED=y", "CONFIG_NETFILTER_XT_TARGET_HL=y", "CONFIG_IP_NF_TARGET_TTL=y", "CONFIG_IP6_NF_TARGET_HL=y", "CONFIG_TUN=y", "CONFIG_WIREGUARD=y"]
+    cfgs = ['CONFIG_LOCALVERSION="-Tecremix"', "CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y", "CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y", "# CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE is not set", "CONFIG_MODULES=y", "CONFIG_KPROBES=y", "CONFIG_HAVE_KPROBES=y", "CONFIG_KPROBE_EVENTS=y", "CONFIG_KSU=y", "CONFIG_KSU_KPROBES_HOOK=y", "# CONFIG_KSU_MANUAL_HOOK is not set", "CONFIG_OVERLAY_FS=y", "CONFIG_ZRAM=y", "CONFIG_CRYPTO_ZSTD=y", "CONFIG_ZRAM_DEF_COMP_ZSTD=y", "CONFIG_TCP_CONG_ADVANCED=y", "CONFIG_TCP_CONG_BBR=y", "CONFIG_DEFAULT_BBR=y", "# CONFIG_DEFAULT_CUBIC is not set", 'CONFIG_DEFAULT_TCP_CONG="bbr"', "CONFIG_NET_SCH_FQ_CODEL=y", "CONFIG_NETFILTER_ADVANCED=y", "CONFIG_NETFILTER_XT_TARGET_HL=y", "CONFIG_IP_NF_TARGET_TTL=y", "CONFIG_IP6_NF_TARGET_HL=y", "CONFIG_TUN=y", "CONFIG_WIREGUARD=y"]
     for c in cfgs:
         k = c.replace("# ", "").split("=")[0].split(" ")[0]
         txt = re.sub(rf"^# {k} is not set$", "", txt, flags=re.MULTILINE)

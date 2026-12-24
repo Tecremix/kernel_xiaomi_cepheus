@@ -27,6 +27,7 @@ jobs:
           ARGS="O=out ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
           cp scripts/tecremix/profiles/4030.dtsi arch/arm64/boot/dts/qcom/batterydata-F1-atl-3300mah.dtsi
           make $ARGS cepheus_defconfig
+          grep -q "CONFIG_KSU=y" out/.config || (echo "ERROR: CONFIG_KSU dropped!" && exit 1)
           make $ARGS -j$(nproc --all) Image.gz-dtb dtbo.img
           mkdir -p ak3/dtbo_profiles
           cp out/arch/arm64/boot/Image.gz-dtb ak3/Image.gz-dtb
@@ -40,8 +41,8 @@ jobs:
         run: |
           rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
           printf 'properties() { '\''\nkernel.string=Tecremix MIUI14 A13\ndo.devicecheck=1\ndo.modules=0\ndo.systemless=1\ndo.cleanup=1\ndo.cleanuponabort=0\ndevice.name1=cepheus\n'\''; }\nBLOCK=/dev/block/bootdevice/by-name/boot;\nIS_SLOT_DEVICE=0;\nRAMDISK_COMPRESSION=auto;\n. tools/ak3-core.sh;\nCAP="4030"\ncase "$(basename "$ZIPFILE")" in\n  *3300*) CAP="3300" ;;\n  *3900*) CAP="3900" ;;\n  *4000*) CAP="4000" ;;\n  *5000*) CAP="5000" ;;\nesac\nui_print "Tecremix A13 | DTBO: ${CAP}mAh (6A)";\ndd if="$home/dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo\nsplit_boot;\nflash_boot;\n' > ak3/anykernel.sh
-          cd ak3 && zip -r9 ../Tecremix-cepheus-MIUI14-A13-KSUN-SUSFS-6A-4030.zip * -x .git README.md '*placeholder'
+          cd ak3 && zip -r9 ../Tecremix-cepheus-MIUI14-A13-KSUN-6A-4030.zip * -x .git README.md '*placeholder'
       - uses: actions/upload-artifact@v4
         with:
           name: Tecremix-cepheus-MIUI14-A13
-          path: Tecremix-cepheus-MIUI14-A13-KSUN-SUSFS-6A-4030.zip
+          path: Tecremix-cepheus-MIUI14-A13-KSUN-6A-4030.zip

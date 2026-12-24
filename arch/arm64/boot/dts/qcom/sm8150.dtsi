@@ -577,7 +577,7 @@
 					compatible = "android,vendor";
 					dev = "/dev/block/platform/soc/8804000.ufshc/by-name/vendor";
 					type = "ext4";
-					mnt_flags = "ro,barrier=1,discard";
+					mnt_flags = "rw,barrier=1,discard";
 					fsmgr_flags = "wait";
 					status = "ok";
 				};
