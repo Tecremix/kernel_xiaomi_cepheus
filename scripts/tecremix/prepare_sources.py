@@ -102,7 +102,7 @@ def patch_wireguard():
     print("[*] Integrating native WireGuard into kernel tree...")
     import subprocess, shutil
     if not os.path.exists("net/wireguard"):
-        subprocess.run(["git", "clone", "--depth=1", "https://zx2c4.com", "/tmp/wg_compat"], check=True)
+        subprocess.run(["git", "clone", "--depth=1", "https://github.com", "/tmp/wg_compat"], check=True)
         subprocess.run(["bash", "/tmp/wg_compat/kernel-tree-scripts/jury-rig.sh", "."], check=True)
         shutil.rmtree("/tmp/wg_compat", ignore_errors=True)
         print("[+] WireGuard sources linked via jury-rig.sh!")
