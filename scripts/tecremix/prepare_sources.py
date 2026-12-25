@@ -56,5 +56,47 @@ def patch_batt_and_fstab():
     open(out + "/4030.dtsi", "w").write(mk(open(dts + "/batterydata-F11-sun-4000mah.dtsi").read(), 4030))
     open(out + "/5000.dtsi", "w").write(mk(open(raw + "/apollo-5000.dtsi").read(), 5000))
 
+def patch_alarmtimer_miui14():
+    print("[*] Applying MIUI 14 Deep Sleep fix to kernel/time/alarmtimer.c...")
+    p = "kernel/time/alarmtimer.c"
+    if not os.path.exists(p):
+        print("[!] alarmtimer.c not found")
+        return
+    with open(p, "r", encoding="utf-8") as f:
+        code = f.read()
+
+    old_block_3s = """\tif (ktime_to_ns(min) < 3 * NSEC_PER_SEC) {
+\t\t__pm_wakeup_event(ws, 3 * MSEC_PER_SEC);
+\t\treturn -EBUSY;
+\t}"""
+
+    old_block_2s = """\tif (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
+\t\t__pm_wakeup_event(ws, 2 * MSEC_PER_SEC);
+\t\treturn -EBUSY;
+\t}"""
+
+    new_block = """\t/* Tecremix MIUI 14 (A13): prevent short background alarm spam from blocking Deep Sleep */
+\t{
+\t\ts64 min_ns = ktime_to_ns(min);
+\t\tif (min_ns > 0) {
+\t\t\tif (current && strstr(current->comm, "hvdcp_opti") && min_ns < 60 * NSEC_PER_SEC)
+\t\t\t\treturn 0;
+\t\t\tif (min_ns < 10 * NSEC_PER_SEC)
+\t\t\t\treturn 0;
+\t\t}
+\t}"""
+
+    if old_block_3s in code:
+        code = code.replace(old_block_3s, new_block, 1)
+    elif old_block_2s in code:
+        code = code.replace(old_block_2s, new_block, 1)
+    else:
+        print("[!] Target block in alarmtimer.c not matched, skipping")
+        return
+
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(code)
+    print("[+] alarmtimer.c patched successfully!")
+
 if __name__ == "__main__":
-    patch_ksu(); patch_cfg(); patch_batt_and_fstab(); print("[OK] ALL DONE")
+    patch_ksu(); patch_cfg(); patch_batt_and_fstab(); patch_alarmtimer_miui14(); print("[OK] ALL DONE")
