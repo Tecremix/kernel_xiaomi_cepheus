@@ -40,12 +40,7 @@ jobs:
       - name: Pack
         run: |
           rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
-          printf 'properties() { '\''\nkernel.string=Tecremix MIUI14 A13\ndo.devicecheck=1\ndo.modules=0\ndo.systemless=1\ndo.cleanup=1\ndo.cleanuponabort=0\ndevice.name1=cepheus\n'\''; }\nBLOCK=/dev/block/bootdevice/by-name/boot;\nIS_SLOT_DEVICE=0;\nRAMDISK_COMPRESSION=auto;\n. tools/ak3-core.sh;\nCAP="4030"\ncase "$(basename "$ZIPFILE")" in\n  *3300*) CAP="3300" ;;\n  *3900*) CAP="3900" ;;\n  *4000*) CAP="4000" ;;\n  *5000*) CAP="5000" ;;\nesac\nui_print "Tecremix A13 | DTBO: ${CAP}mAh (6A)";\ndd if="$home/dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo\n# Enable hardware Low Power Rx for Wi-Fi Deep Sleep (MIUI 14 A13)
-mount /vendor 2>/dev/null || mount -o rw,remount /vendor 2>/dev/null
-if [ -f /vendor/etc/wifi/WCNSS_qcom_cfg.ini ]; then
-  sed -i 's/^gEnableLPRx=0/gEnableLPRx=1/' /vendor/etc/wifi/WCNSS_qcom_cfg.ini
-fi
-split_boot;\nflash_boot;\n' > ak3/anykernel.sh
+          printf 'properties() { '\''\nkernel.string=Tecremix MIUI14 A13\ndo.devicecheck=1\ndo.modules=0\ndo.systemless=1\ndo.cleanup=1\ndo.cleanuponabort=0\ndevice.name1=cepheus\n'\''; }\nBLOCK=/dev/block/bootdevice/by-name/boot;\nIS_SLOT_DEVICE=0;\nRAMDISK_COMPRESSION=auto;\n. tools/ak3-core.sh;\nCAP="4030"\ncase "$(basename "$ZIPFILE")" in\n  *3300*) CAP="3300" ;;\n  *3900*) CAP="3900" ;;\n  *4000*) CAP="4000" ;;\n  *5000*) CAP="5000" ;;\nesac\nui_print "Tecremix A13 | DTBO: ${CAP}mAh (6A)";\ndd if="$home/dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo\nsplit_boot;\nflash_boot;\n' > ak3/anykernel.sh
           cd ak3 && zip -r9 ../Tecremix-cepheus-MIUI14-A13-KSUN-6A-4030.zip * -x .git README.md '*placeholder'
       - uses: actions/upload-artifact@v4
         with:
