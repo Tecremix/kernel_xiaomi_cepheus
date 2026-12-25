@@ -118,32 +118,45 @@ def patch_deepsleep_and_sensors():
                 f.write(c_txt + patch_block)
             print(f"[OK] Disabled unused sensors: {found_labels}")
 
+    # 3. Тайминги экрана ea8076: 72Hz -> 66Hz (убирает зеленый оттенок) + 90Hz 1.65GHz
+    dts_dir = "arch/arm64/boot/dts/qcom"
+    if os.path.isdir(dts_dir):
+        for fn in os.listdir(dts_dir):
+            if "ea8076" in fn and fn.endswith(".dtsi"):
+                fp = os.path.join(dts_dir, fn)
+                with open(fp, "r", encoding="utf-8") as f:
+                    dts = f.read()
+                orig = dts
+                dts = dts.replace("qcom,mdss-dsi-panel-framerate = <72>;", "qcom,mdss-dsi-panel-framerate = <66>;")
+                dts = dts.replace("qcom,mdss-dsi-panel-clockrate = <1320000000>;", "qcom,mdss-dsi-panel-clockrate = <1210000000>;")
+                dts = dts.replace("qcom,mdss-dsi-panel-clockrate = <1540000000>;", "qcom,mdss-dsi-panel-clockrate = <1650000000>;")
+                if dts != orig:
+                    with open(fp, "w", encoding="utf-8") as f:
+                        f.write(dts)
+                    print(f"[OK] Tuned green-free 66Hz timings in {fn}")
+
 def generate_battery_profiles():
     dts_dir = "arch/arm64/boot/dts/qcom"
-    f1_orig = os.path.join(dts_dir, "batterydata-F1-atl-3300mah.dtsi")
-    f11_orig = os.path.join(dts_dir, "batterydata-F11-gyu-4000mah.dtsi")
+    raw_dir = "scripts/tecremix/raw_micode"
     out_dir = "scripts/tecremix/profiles"
     os.makedirs(out_dir, exist_ok=True)
-
-    shutil.copyfile(f1_orig, os.path.join(out_dir, "3300.dtsi"))
-
-    with open(f1_orig, "r") as f:
-        f1_txt = f.read()
-    with open(f11_orig, "r") as f:
-        f11_txt = f.read()
-
-    def adapt_f11_to_f1_bms(src_txt, capacity_mah, fastchg_ma=6000, cutoff_uv=3400000):
-        res = re.sub(r'qcom,[a-zA-Z0-9_-]+\s*\{', 'qcom,f1_atl {', src_txt, count=1)
+    shutil.copyfile(os.path.join(dts_dir, "batterydata-F1-atl-3300mah.dtsi"), os.path.join(out_dir, "3300.dtsi"))
+    def adapt_micode_to_f1_bms(src_path, capacity_mah, cutoff_uv=3400000):
+        with open(src_path, "r") as f:
+            res = f.read()
+        res = re.sub(r'qcom,[a-zA-Z0-9_-]+\s*\{', 'qcom,f1_atl {', res, count=1)
         res = re.sub(r'qcom,battery-type\s*=\s*"[^"]+";', 'qcom,battery-type = "f1_atl";', res)
         if "qcom,batt-id-kohm" in res:
             res = re.sub(r'qcom,batt-id-kohm\s*=\s*<\d+>;', 'qcom,batt-id-kohm = <68>;', res)
         else:
             res = res.replace('qcom,battery-type = "f1_atl";', 'qcom,battery-type = "f1_atl";\n\tqcom,batt-id-kohm = <68>;')
-
         res = re.sub(r'qcom,nom-batt-capacity-mah\s*=\s*<\d+>;', f'qcom,nom-batt-capacity-mah = <{capacity_mah}>;', res)
-        res = re.sub(r'qcom,fastchg-current-ma\s*=\s*<\d+>;', f'qcom,fastchg-current-ma = <{fastchg_ma}>;', res)
+        res = re.sub(r'qcom,fastchg-current-ma\s*=\s*<\d+>;', 'qcom,fastchg-current-ma = <6000>;', res)
         res = re.sub(r'qcom,v-cutoff-uv\s*=\s*<\d+>;', f'qcom,v-cutoff-uv = <{cutoff_uv}>;', res)
-
+        res = re.sub(r'qcom,max-voltage-uv\s*=\s*<\d+>;', 'qcom,max-voltage-uv = <4400000>;', res)
+        res = re.sub(r'qcom,fg-cc-cv-threshold-mv\s*=\s*<\d+>;', 'qcom,fg-cc-cv-threshold-mv = <4390>;', res)
+        res = re.sub(r'qcom,fg-ffc-cc-cv-threshold-mv\s*=\s*<\d+>;', 'qcom,fg-ffc-cc-cv-threshold-mv = <4390>;', res)
+        res = re.sub(r'44[58]0000', '4400000', res)
         jeita_6a = (
             "qcom,jeita-fcc-ranges = <0 50 390000\n"
             "\t\t\t\t 51 100 1200000\n"
@@ -155,21 +168,15 @@ def generate_battery_profiles():
         res = re.sub(r'qcom,jeita-fcc-ranges\s*=\s*<[^>]+>;', jeita_6a, res)
         res = re.sub(r'(3301000\s+4200000\s+)\d+', r'\g<1>6000000', res)
         return res
-
-    with open(os.path.join(out_dir, "4000.dtsi"), "w") as f:
-        f.write(adapt_f11_to_f1_bms(f11_txt, 4000, 6000, 3400000))
-    with open(os.path.join(out_dir, "4030.dtsi"), "w") as f:
-        f.write(adapt_f11_to_f1_bms(f11_txt, 4030, 6000, 3400000))
-    with open(os.path.join(out_dir, "5000.dtsi"), "w") as f:
-        f.write(adapt_f11_to_f1_bms(f11_txt, 5000, 6000, 3350000))
-
-    f1_3900 = re.sub(r'qcom,nom-batt-capacity-mah\s*=\s*<\d+>;', 'qcom,nom-batt-capacity-mah = <3900>;', f1_txt)
-    f1_3900 = re.sub(r'qcom,fastchg-current-ma\s*=\s*<\d+>;', 'qcom,fastchg-current-ma = <6000>;', f1_3900)
-    f1_3900 = re.sub(r'(3301000\s+4200000\s+)\d+', r'\g<1>6000000', f1_3900)
     with open(os.path.join(out_dir, "3900.dtsi"), "w") as f:
-        f.write(f1_3900)
-
-    print("[OK] Generated 5 battery DTSI profiles")
+        f.write(adapt_micode_to_f1_bms(os.path.join(raw_dir, "E5G-3700.dtsi"), 3900, 3400000))
+    with open(os.path.join(out_dir, "4000.dtsi"), "w") as f:
+        f.write(adapt_micode_to_f1_bms(os.path.join(dts_dir, "batterydata-F11-gyu-4000mah.dtsi"), 4000, 3400000))
+    with open(os.path.join(out_dir, "4030.dtsi"), "w") as f:
+        f.write(adapt_micode_to_f1_bms(os.path.join(dts_dir, "batterydata-F11-sun-4000mah.dtsi"), 4030, 3400000))
+    with open(os.path.join(out_dir, "5000.dtsi"), "w") as f:
+        f.write(adapt_micode_to_f1_bms(os.path.join(raw_dir, "apollo-5000.dtsi"), 5000, 3350000))
+    print("[OK] Generated 5 real MiCode battery DTSI profiles (4.40V safe limit)")
 
 if __name__ == "__main__":
     patch_kernel_config()
