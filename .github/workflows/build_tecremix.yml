@@ -161,10 +161,96 @@ jobs:
           fi
 
           ui_print " "
-          ui_print "-> Выбран профиль АКБ: ${CAP} mAh (6A)"
-          dd if="dtbo_profiles/dtbo_${CAP}.img" of=/dev/block/bootdevice/by-name/dtbo
-          dump_boot;
-          write_boot;
+          case "$CAP" in
+            3300) TARGET_BE="00325aa0"; TARGET_LE="a05a3200" ;;
+            3900) TARGET_BE="003b81c0"; TARGET_LE="c0813b00" ;;
+            4000) TARGET_BE="003d0900"; TARGET_LE="00093d00" ;;
+            4030) TARGET_BE="003d7e50"; TARGET_LE="507e3d00" ;;
+            5000) TARGET_BE="004c4b20"; TARGET_LE="204b4c00" ;;
+          esac
+
+          ui_print " "
+          ui_print "-> Выбран профиль АКБ: ${CAP} mAh"
+          ui_print "Tecremix A16 | DTBO: ${CAP}mAh (6A)"
+
+          AK_ROOT=$(pwd)
+
+          # 1. Находим файл профиля (абсолютный путь) и раздел DTBO
+          DTBO_IMG=""
+          for f in "$AK_ROOT/dtbo_profiles/dtbo_${CAP}.img" "$home/dtbo_profiles/dtbo_${CAP}.img" "/tmp/anykernel/dtbo_profiles/dtbo_${CAP}.img"; do
+            [ -f "$f" ] && DTBO_IMG="$f" && break
+          done
+
+          DTBO_PART=""
+          for p in /dev/block/by-name/dtbo /dev/block/bootdevice/by-name/dtbo /dev/block/sde45; do
+            [ -e "$p" ] && DTBO_PART="$p" && break
+          done
+
+          if [ -n "$DTBO_PART" ] && [ -n "$DTBO_IMG" ]; then
+            ui_print "-> Прошивка DTBO (${CAP} mAh) в $DTBO_PART..."
+            dd if="$DTBO_IMG" of="$DTBO_PART" bs=4096 conv=notrunc
+            sync
+          else
+            ui_print "! ОШИБКА: IMG=[$DTBO_IMG] PART=[$DTBO_PART]"
+          fi
+
+          # 2. Распаковываем boot, патчем DTB и прошиваем boot
+          split_boot;
+          if [ -f "$AK_ROOT/split_img/kernel_dtb" ]; then
+            for OLD_BE in 00325aa0 003b81c0 003d0900 003d7e50 004c4b20; do
+              "$AK_ROOT/tools/magiskboot" hexpatch "$AK_ROOT/split_img/kernel_dtb" "$OLD_BE" "$TARGET_BE" 2>/dev/null || true
+            done
+            for OLD_LE in a05a3200 c0813b00 00093d00 507e3d00 204b4c00; do
+              "$AK_ROOT/tools/magiskboot" hexpatch "$AK_ROOT/split_img/kernel_dtb" "$OLD_LE" "$TARGET_LE" 2>/dev/null || true
+            done
+          fi
+          flash_boot;
+
+          # 3. Синхронизируем ядро, DTB и DTBO с разделом Recovery по абсолютному пути
+          REC_PART=""
+          for p in /dev/block/by-name/recovery /dev/block/bootdevice/by-name/recovery; do
+            [ -e "$p" ] && REC_PART="$p" && break
+          done
+
+          if [ -n "$REC_PART" ] && [ -n "$DTBO_IMG" ]; then
+            ui_print " "
+            ui_print "-> Синхронизация профиля ${CAP} mAh с Recovery..."
+            mkdir -p "$AK_ROOT/rec_sync/rec_d"
+            dd if="$REC_PART" of="$AK_ROOT/rec_sync/rec.img" bs=4096 2>/dev/null
+
+            cd "$AK_ROOT/rec_sync/rec_d"
+            "$AK_ROOT/tools/magiskboot" unpack ../rec.img 2>/dev/null
+
+            if [ -f recovery_dtbo ] && [ -f "$AK_ROOT/split_img/kernel" ]; then
+              cp -f "$AK_ROOT/split_img/kernel" ./kernel
+              [ -f "$AK_ROOT/split_img/kernel_dtb" ] && cp -f "$AK_ROOT/split_img/kernel_dtb" ./dtb
+              cp -f "$DTBO_IMG" ./recovery_dtbo
+
+              for OLD_BE in 00325aa0 003b81c0 003d0900 003d7e50 004c4b20; do
+                [ -f ./dtb ] && "$AK_ROOT/tools/magiskboot" hexpatch ./dtb "$OLD_BE" "$TARGET_BE" 2>/dev/null || true
+                "$AK_ROOT/tools/magiskboot" hexpatch ./recovery_dtbo "$OLD_BE" "$TARGET_BE" 2>/dev/null || true
+              done
+              for OLD_LE in a05a3200 c0813b00 00093d00 507e3d00 204b4c00; do
+                [ -f ./dtb ] && "$AK_ROOT/tools/magiskboot" hexpatch ./dtb "$OLD_LE" "$TARGET_LE" 2>/dev/null || true
+                "$AK_ROOT/tools/magiskboot" hexpatch ./recovery_dtbo "$OLD_LE" "$TARGET_LE" 2>/dev/null || true
+              done
+
+              "$AK_ROOT/tools/magiskboot" repack ../rec.img ../rec_new.img 2>/dev/null
+
+              if [ -f ../rec_new.img ]; then
+                NEW_SZ=$(wc -c < ../rec_new.img)
+                if [ "$NEW_SZ" -le 67108864 ]; then
+                  dd if=../rec_new.img of="$REC_PART" bs=4096 conv=notrunc 2>/dev/null
+                  sync
+                  ui_print "-> Готово! В Recovery и системе теперь ${CAP} mAh."
+                fi
+              fi
+            fi
+
+            cd "$AK_ROOT"
+            rm -rf "$AK_ROOT/rec_sync"
+          fi
+
           EOF
           cd ak3 && zip -r9 ../Tecremix-cepheus.zip * -x .git README.md *placeholder
       - uses: actions/upload-artifact@v4
