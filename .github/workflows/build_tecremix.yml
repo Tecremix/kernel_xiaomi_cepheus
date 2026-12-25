@@ -43,13 +43,18 @@ jobs:
         run: |
           rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
           cat << 'EOF' > keycheck.c
-          struct timeval { long tv_sec; long tv_usec; };
-          struct input_event { struct timeval time; unsigned short type; unsigned short code; int value; };
+          #define __NR_openat 56
+          #define __NR_read 63
+          #define __NR_ppoll 73
+          #define __NR_exit_group 94
+          #define AT_FDCWD -100
+          #define O_RDONLY 00000000
+          #define O_NONBLOCK 00004000
           #define EV_KEY 0x01
           #define KEY_VOLUMEDOWN 114
           #define KEY_VOLUMEUP 115
-          #include <asm/unistd.h>
-          #include <fcntl.h>
+          struct timeval { long tv_sec; long tv_usec; };
+          struct input_event { struct timeval time; unsigned short type; unsigned short code; int value; };
 
           static inline long sys3(long n, long a, long b, long c) {
               register long x8 __asm__("x8") = n;
@@ -260,4 +265,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Tecremix-cepheus
-          path: Tecremix-cepheus.zip
+          path: ak3/
