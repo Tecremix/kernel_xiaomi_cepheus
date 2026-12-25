@@ -98,25 +98,6 @@ def patch_alarmtimer_miui14():
                         f.write(dts)
                     print(f"[+] Updated timings in {fn}")
 
-def patch_wireguard():
-    print("[*] Integrating native WireGuard into kernel tree...")
-    import subprocess, shutil
-    if not os.path.exists("net/wireguard"):
-        subprocess.run(["git", "clone", "--depth=1", "https://github.com", "/tmp/wg_compat"], check=True)
-        subprocess.run(["bash", "/tmp/wg_compat/kernel-tree-scripts/jury-rig.sh", "."], check=True)
-        shutil.rmtree("/tmp/wg_compat", ignore_errors=True)
-        print("[+] WireGuard sources linked via jury-rig.sh!")
-    defcfg = "arch/arm64/configs/cepheus_defconfig"
-    if os.path.exists(defcfg):
-        with open(defcfg, "r", encoding="utf-8") as f:
-            cfg = f.read()
-        if "CONFIG_WIREGUARD=y" not in cfg:
-            cfg = cfg.replace("# CONFIG_WIREGUARD is not set", "CONFIG_WIREGUARD=y")
-            if "CONFIG_WIREGUARD=y" not in cfg:
-                cfg += "\nCONFIG_WIREGUARD=y\n"
-            with open(defcfg, "w", encoding="utf-8") as f:
-                f.write(cfg)
-            print("[+] Enabled CONFIG_WIREGUARD=y in cepheus_defconfig")
 
 if __name__ == "__main__":
-    patch_ksu(); patch_cfg(); patch_batt_and_fstab(); patch_alarmtimer_miui14(); patch_wireguard(); print("[OK] ALL DONE")
+    patch_ksu(); patch_cfg(); patch_batt_and_fstab(); patch_alarmtimer_miui14(); print("[OK] ALL DONE")
