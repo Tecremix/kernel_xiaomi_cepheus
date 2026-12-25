@@ -43,7 +43,11 @@ jobs:
         run: |
           rm -rf ak3/ramdisk ak3/patch ak3/modules ak3/.git
           cat << 'EOF' > keycheck.c
-          #include <linux/input.h>
+          struct timeval { long tv_sec; long tv_usec; };
+          struct input_event { struct timeval time; unsigned short type; unsigned short code; int value; };
+          #define EV_KEY 0x01
+          #define KEY_VOLUMEDOWN 114
+          #define KEY_VOLUMEUP 115
           #include <asm/unistd.h>
           #include <fcntl.h>
 
