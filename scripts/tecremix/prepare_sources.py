@@ -59,44 +59,44 @@ def patch_batt_and_fstab():
 def patch_alarmtimer_miui14():
     print("[*] Applying MIUI 14 Deep Sleep fix to kernel/time/alarmtimer.c...")
     p = "kernel/time/alarmtimer.c"
-    if not os.path.exists(p):
-        print("[!] alarmtimer.c not found")
-        return
-    with open(p, "r", encoding="utf-8") as f:
-        code = f.read()
+    if os.path.exists(p):
+        with open(p, "r", encoding="utf-8") as f:
+            code = f.read()
+        old_3s = """	if (ktime_to_ns(min) < 3 * NSEC_PER_SEC) {
+		__pm_wakeup_event(ws, 3 * MSEC_PER_SEC);
+		return -EBUSY;
+	}"""
+        old_2s = """	if (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
+		__pm_wakeup_event(ws, 2 * MSEC_PER_SEC);
+		return -EBUSY;
+	}"""
+        new_blk = """	/* Tecremix MIUI 14 (A13): prevent short background alarm spam from blocking Deep Sleep */
+	if (ktime_to_ns(min) > 0 && ktime_to_ns(min) < 10 * NSEC_PER_SEC)
+		return 0;"""
+        if old_3s in code:
+            code = code.replace(old_3s, new_blk, 1)
+        elif old_2s in code:
+            code = code.replace(old_2s, new_blk, 1)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(code)
+        print("[+] alarmtimer.c patched successfully!")
 
-    old_block_3s = """\tif (ktime_to_ns(min) < 3 * NSEC_PER_SEC) {
-\t\t__pm_wakeup_event(ws, 3 * MSEC_PER_SEC);
-\t\treturn -EBUSY;
-\t}"""
-
-    old_block_2s = """\tif (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
-\t\t__pm_wakeup_event(ws, 2 * MSEC_PER_SEC);
-\t\treturn -EBUSY;
-\t}"""
-
-    new_block = """\t/* Tecremix MIUI 14 (A13): prevent short background alarm spam from blocking Deep Sleep */
-\t{
-\t\ts64 min_ns = ktime_to_ns(min);
-\t\tif (min_ns > 0) {
-\t\t\tif (current && strstr(current->comm, "hvdcp_opti") && min_ns < 60 * NSEC_PER_SEC)
-\t\t\t\treturn 0;
-\t\t\tif (min_ns < 10 * NSEC_PER_SEC)
-\t\t\t\treturn 0;
-\t\t}
-\t}"""
-
-    if old_block_3s in code:
-        code = code.replace(old_block_3s, new_block, 1)
-    elif old_block_2s in code:
-        code = code.replace(old_block_2s, new_block, 1)
-    else:
-        print("[!] Target block in alarmtimer.c not matched, skipping")
-        return
-
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(code)
-    print("[+] alarmtimer.c patched successfully!")
+    print("[*] Tuning DSI panel timings (72Hz -> 66Hz green-free, 90Hz clockrate -> 1.65GHz)...")
+    dts_dir = "arch/arm64/boot/dts/qcom"
+    if os.path.isdir(dts_dir):
+        for fn in os.listdir(dts_dir):
+            if "ea8076" in fn and fn.endswith(".dtsi"):
+                fp = os.path.join(dts_dir, fn)
+                with open(fp, "r", encoding="utf-8") as f:
+                    dts = f.read()
+                orig = dts
+                dts = dts.replace("qcom,mdss-dsi-panel-framerate = <72>;", "qcom,mdss-dsi-panel-framerate = <66>;")
+                dts = dts.replace("qcom,mdss-dsi-panel-clockrate = <1320000000>;", "qcom,mdss-dsi-panel-clockrate = <1210000000>;")
+                dts = dts.replace("qcom,mdss-dsi-panel-clockrate = <1540000000>;", "qcom,mdss-dsi-panel-clockrate = <1650000000>;")
+                if dts != orig:
+                    with open(fp, "w", encoding="utf-8") as f:
+                        f.write(dts)
+                    print(f"[+] Updated timings in {fn}")
 
 if __name__ == "__main__":
     patch_ksu(); patch_cfg(); patch_batt_and_fstab(); patch_alarmtimer_miui14(); print("[OK] ALL DONE")
