@@ -166,8 +166,8 @@ def generate_battery_profiles():
         res = re.sub(r'qcom,nom-batt-capacity-mah\s*=\s*<\d+>;', f'qcom,nom-batt-capacity-mah = <{capacity_mah}>;', res)
         res = re.sub(r'qcom,fastchg-current-ma\s*=\s*<\d+>;', 'qcom,fastchg-current-ma = <6000>;', res)
         res = re.sub(r'qcom,v-cutoff-uv\s*=\s*<\d+>;', f'qcom,v-cutoff-uv = <{cutoff_uv}>;', res)
-        res = re.sub(r'qcom,max-voltage-uv\s*=\s*<\d+>;', 'qcom,max-voltage-uv = <4400000>;', res)
-        res = re.sub(r'qcom,fg-cc-cv-threshold-mv\s*=\s*<\d+>;', 'qcom,fg-cc-cv-threshold-mv = <4390>;', res)
+        res = re.sub(r'qcom,max-voltage-uv\s*=\s*<\d+>;', 'qcom,max-voltage-uv = <4415000>;', res)
+        res = re.sub(r'qcom,fg-cc-cv-threshold-mv\s*=\s*<\d+>;', 'qcom,fg-cc-cv-threshold-mv = <4405>;', res)
         res = re.sub(r'qcom,fg-ffc-cc-cv-threshold-mv\s*=\s*<\d+>;', 'qcom,fg-ffc-cc-cv-threshold-mv = <4390>;', res)
         res = re.sub(r'44[58]0000', '4400000', res)
         jeita_6a = (
