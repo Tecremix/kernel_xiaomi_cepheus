@@ -148,6 +148,8 @@ def patch_deepsleep_and_sensors():
                 f.write(ktxt)
             print("[OK] Calibrated default KCal white balance for ea8076 (256/250/252)")
 
+def patch_wow_features():
+    generate_battery_profiles()
 def generate_battery_profiles():
     dts_dir = "arch/arm64/boot/dts/qcom"
     raw_dir = "scripts/tecremix/raw_micode"
@@ -191,7 +193,97 @@ def generate_battery_profiles():
         f.write(adapt_micode_to_f1_bms(os.path.join(raw_dir, "apollo-5000.dtsi"), 5000, 3350000))
     print("[OK] Generated 5 real MiCode battery DTSI profiles (4.40V safe limit)")
 
+
+def patch_wow_features():
+    # 1. Зарядка 6A и точная отсечка тока (-100 / -150 мА)
+    cdts_path = "arch/arm64/boot/dts/qcom/cepheus-sm8150.dtsi"
+    if os.path.exists(cdts_path):
+        with open(cdts_path, "r", encoding="utf-8") as f:
+            cdts = f.read()
+        corig = cdts
+        cdts = cdts.replace("qcom,fg-sys-term-current = <(-400)>;", "qcom,fg-sys-term-current = <(-150)>;")
+        cdts = cdts.replace("qcom,chg-term-current-ma = <(-220)>;", "qcom,chg-term-current-ma = <(-100)>;")
+        cdts = cdts.replace("qcom,fcc-max-ua = <4800000>;", "qcom,fcc-max-ua = <6000000>;")
+        if cdts != corig:
+            with open(cdts_path, "w", encoding="utf-8") as f:
+                f.write(cdts)
+            print("[OK] Patched cepheus-sm8150.dtsi: 6A FCC & -100/-150mA")
+
+    # 2. WCD934x Hi-Fi DAC Mode (CLS_H_HIFI при активном DEM, 0 влияния на сон)
+    wcd_c = "techpack/audio/asoc/codecs/wcd934x/wcd934x.c"
+    if os.path.exists(wcd_c):
+        with open(wcd_c, "r", encoding="utf-8", errors="ignore") as f:
+            wtxt = f.read()
+        if "TECREMIX_WCD_HIFI" not in wtxt:
+            t1 = "if (((hph_mode == CLS_H_HIFI) || (hph_mode == CLS_H_LOHIFI) ||"
+            r1 = "/* TECREMIX_WCD_HIFI */\n\t\tif (hph_mode == CLS_H_LP) hph_mode = CLS_H_HIFI;\n\t\t" + t1
+            if t1 in wtxt:
+                wtxt = wtxt.replace(t1, r1)
+                with open(wcd_c, "w", encoding="utf-8") as f:
+                    f.write(wtxt)
+                print("[OK] Patched wcd934x.c: CLS_H_HIFI enabled")
+
+    # 3. FTS_521: Ядерный макрос (/sys/kernel/fts_macro) + турбо-отклик без edge-фильтра
+    fts_c = "drivers/input/touchscreen/fts_521/fts.c"
+    if os.path.exists(fts_c):
+        with open(fts_c, "r", encoding="utf-8", errors="ignore") as f:
+            ftxt = f.read()
+        if "TECREMIX_FTS_MACRO" not in ftxt:
+            t2 = "switch (xiaomi_touch_interfaces.touch_mode[Touch_Edge_Filter][GET_CUR_VALUE]) {"
+            ftxt = ftxt.replace(t2, "/* TECREMIX_FTS_TURBO */\n\treturn false;\n\t" + t2, 1)
+            mcode = (
+                "\n/* TECREMIX_FTS_MACRO */\n"
+                "static ssize_t fts_macro_store(struct kobject *kobj, struct kobj_attribute *attr, const char *buf, size_t count)\n"
+                "{\n"
+                "\tint x = 0, y = 0, hold_ms = 25;\n"
+                "\tif (!fts_info || !fts_info->input_dev) return -ENODEV;\n"
+                "\tif (sscanf(buf, \"%d %d %d\", &x, &y, &hold_ms) < 2) return -EINVAL;\n"
+                "\tif (x < 0 || x > 1080 || y < 0 || y > 2340) return -EINVAL;\n"
+                "\thold_ms = clamp(hold_ms, 5, 2000);\n"
+                "\tmutex_lock(&fts_info->input_report_mutex);\n"
+                "\tinput_mt_slot(fts_info->input_dev, 9);\n"
+                "\tinput_mt_report_slot_state(fts_info->input_dev, MT_TOOL_FINGER, 1);\n"
+                "\tinput_report_key(fts_info->input_dev, BTN_TOUCH, 1);\n"
+                "\tinput_report_key(fts_info->input_dev, BTN_TOOL_FINGER, 1);\n"
+                "\tinput_report_abs(fts_info->input_dev, ABS_MT_POSITION_X, x);\n"
+                "\tinput_report_abs(fts_info->input_dev, ABS_MT_POSITION_Y, y);\n"
+                "\tinput_sync(fts_info->input_dev);\n"
+                "\tmutex_unlock(&fts_info->input_report_mutex);\n"
+                "\tmsleep(hold_ms);\n"
+                "\tmutex_lock(&fts_info->input_report_mutex);\n"
+                "\tinput_mt_slot(fts_info->input_dev, 9);\n"
+                "\tinput_mt_report_slot_state(fts_info->input_dev, MT_TOOL_FINGER, 0);\n"
+                "\tinput_report_key(fts_info->input_dev, BTN_TOUCH, 0);\n"
+                "\tinput_report_key(fts_info->input_dev, BTN_TOOL_FINGER, 0);\n"
+                "\tinput_sync(fts_info->input_dev);\n"
+                "\tmutex_unlock(&fts_info->input_report_mutex);\n"
+                "\treturn count;\n"
+                "}\n"
+                "static struct kobj_attribute tecremix_fts_macro_attr = __ATTR(fts_macro, 0220, NULL, fts_macro_store);\n"
+                "static int __init tecremix_fts_macro_init(void) { return sysfs_create_file(kernel_kobj, &tecremix_fts_macro_attr.attr); }\n"
+                "late_initcall(tecremix_fts_macro_init);\n"
+            )
+            ftxt = ftxt + mcode
+            with open(fts_c, "w", encoding="utf-8") as f:
+                f.write(ftxt)
+            print("[OK] Patched fts.c: /sys/kernel/fts_macro & turbo touch")
+
+    # 4. Ultra-Low Dimming: снижаем нижний порог подсветки ea8076 в темноте
+    dsi_c = "drivers/gpu/drm/msm/dsi-staging/dsi_panel.c"
+    if os.path.exists(dsi_c):
+        with open(dsi_c, "r", encoding="utf-8", errors="ignore") as f:
+            dtxt = f.read()
+        if "TECREMIX_ULTRALOW_BL" not in dtxt:
+            t3 = "rc = dsi_panel_update_backlight(panel, bl_temp);"
+            r3 = "/* TECREMIX_ULTRALOW_BL */\n\t\t\tif (bl_temp > 1 && bl_temp <= 40) bl_temp = max(1u, bl_temp / 2);\n\t\t\t" + t3
+            if t3 in dtxt:
+                dtxt = dtxt.replace(t3, r3, 1)
+                with open(dsi_c, "w", encoding="utf-8") as f:
+                    f.write(dtxt)
+                print("[OK] Patched dsi_panel.c: Ultra-Low night brightness")
+
 if __name__ == "__main__":
     patch_kernel_config()
     patch_deepsleep_and_sensors()
+    patch_wow_features()
     generate_battery_profiles()
