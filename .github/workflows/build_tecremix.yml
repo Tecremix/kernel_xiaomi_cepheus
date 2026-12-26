@@ -35,6 +35,7 @@ jobs:
           cp out/arch/arm64/boot/Image.gz ak3/Image.gz
           cp out/arch/arm64/boot/dtbo.img ak3/dtbo_profiles/dtbo_4030.img
           for CAP in 3300 3900 4000 5000; do
+            rm -f out/arch/arm64/boot/dts/qcom/*.dtbo out/arch/arm64/boot/dtbo.img
             cp scripts/tecremix/profiles/${CAP}.dtsi arch/arm64/boot/dts/qcom/batterydata-F1-atl-3300mah.dtsi
             make $ARGS -j$(nproc --all) dtbo.img
             cp out/arch/arm64/boot/dtbo.img ak3/dtbo_profiles/dtbo_${CAP}.img

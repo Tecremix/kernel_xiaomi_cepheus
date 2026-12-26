@@ -118,7 +118,8 @@ def patch_deepsleep_and_sensors():
                 f.write(c_txt + patch_block)
             print(f"[OK] Disabled unused sensors: {found_labels}")
 
-    # 3. Тайминги экрана ea8076: 72Hz -> 66Hz (убирает зеленый оттенок) + 90Hz 1.65GHz
+    # 3. Тайминги экрана ea8076: оставляем номинальные 72Hz для Android (чтобы не прыгало на 90Hz),
+    # но физический MIPI-клок ставим 1210 MHz (реальные 66Hz без зеленого оттенка) + 90Hz 1.65GHz
     dts_dir = "arch/arm64/boot/dts/qcom"
     if os.path.isdir(dts_dir):
         for fn in os.listdir(dts_dir):
@@ -127,13 +128,25 @@ def patch_deepsleep_and_sensors():
                 with open(fp, "r", encoding="utf-8") as f:
                     dts = f.read()
                 orig = dts
-                dts = dts.replace("qcom,mdss-dsi-panel-framerate = <72>;", "qcom,mdss-dsi-panel-framerate = <66>;")
                 dts = dts.replace("qcom,mdss-dsi-panel-clockrate = <1320000000>;", "qcom,mdss-dsi-panel-clockrate = <1210000000>;")
                 dts = dts.replace("qcom,mdss-dsi-panel-clockrate = <1540000000>;", "qcom,mdss-dsi-panel-clockrate = <1650000000>;")
                 if dts != orig:
                     with open(fp, "w", encoding="utf-8") as f:
                         f.write(dts)
-                    print(f"[OK] Tuned green-free 66Hz timings in {fn}")
+                    print(f"[OK] Tuned green-free 66Hz clockrate (1210MHz under 72Hz slot) in {fn}")
+
+    # 4. Аппаратная калибровка дисплея Samsung ea8076 через KCal (баланс белого D65, без зелени AMOLED)
+    kcal_h = "drivers/gpu/drm/msm/sde/sde_hw_kcal_ctrl.h"
+    if os.path.exists(kcal_h):
+        with open(kcal_h, "r", encoding="utf-8") as f:
+            ktxt = f.read()
+        korig = ktxt
+        ktxt = ktxt.replace("#define SDE_HW_KCAL_INIT_GREEN\t\t(256)", "#define SDE_HW_KCAL_INIT_GREEN\t\t(250)")
+        ktxt = ktxt.replace("#define SDE_HW_KCAL_INIT_BLUE\t\t(256)", "#define SDE_HW_KCAL_INIT_BLUE\t\t(252)")
+        if ktxt != korig:
+            with open(kcal_h, "w", encoding="utf-8") as f:
+                f.write(ktxt)
+            print("[OK] Calibrated default KCal white balance for ea8076 (256/250/252)")
 
 def generate_battery_profiles():
     dts_dir = "arch/arm64/boot/dts/qcom"
